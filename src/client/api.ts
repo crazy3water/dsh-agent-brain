@@ -1,0 +1,133 @@
+/**
+ * Client-side view of the host IPC bridge.
+ *
+ * Every call goes through the `/api/dsh-brain/*` routes the host half
+ * registers; the browser never touches the SQLite file or a brain directory.
+ */
+import { API_BASE } from '../shared/protocol'
+import type {
+  WireAuditEntry,
+  WireBinding,
+  WireBrain,
+  WireBrainDetail,
+  WireEnvelope,
+} from '../shared/protocol'
+
+/**
+ * Ask the host to run one route.
+ */
+async function post<T>(route: string, body: unknown = {}): Promise<T> {
+  const response = await fetch(`${API_BASE}/${route}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  // The host answers with JSON when it is up. When it is not — the plugin did
+  // not load, the profile is still starting — it answers with plain text, and
+  // that must read as a clear message instead of a JSON parse error.
+  const text = await response.text()
+  let envelope: WireEnvelope<T>
+  try {
+    envelope = JSON.parse(text) as WireEnvelope<T>
+  } catch {
+    throw new Error(
+      `dsh-brain: ${route} answered "${text.slice(0, 80)}" (HTTP ${response.status}). ` +
+        '宿主半边可能没有加载。',
+    )
+  }
+  if (!envelope.ok) {
+    throw new Error(envelope.error?.message ?? `dsh-brain: ${route} failed`)
+  }
+  return envelope.value as T
+}
+
+/** The host half's state. */
+export async function hostState(): Promise<{
+  enabled: boolean
+  brains: number
+  bindings: number
+  audit: number
+}> {
+  return post('state')
+}
+
+/** Every brain in the library. */
+export async function listBrains(): Promise<WireBrain[]> {
+  const value = await post<{ brains: WireBrain[] }>('list-brains')
+  return value.brains
+}
+
+/** One brain with its identity file. */
+export async function getBrain(id: string): Promise<WireBrainDetail> {
+  const value = await post<{ brain: WireBrainDetail }>('get-brain', { id })
+  return value.brain
+}
+
+/** Create a brain. */
+export async function createBrain(input: {
+  name: string
+  description?: string
+}): Promise<WireBrain> {
+  const value = await post<{ brain: WireBrain }>('create-brain', {
+    name: input.name,
+    description: input.description ?? '',
+  })
+  return value.brain
+}
+
+/** Rewrite a brain's identity file. */
+export async function updateBrainFile(id: string, content: string): Promise<WireBrainDetail> {
+  const value = await post<{ brain: WireBrainDetail }>('update-brain-file', {
+    id,
+    content,
+  })
+  return value.brain
+}
+
+/** Bind a session to a brain. The binding is immutable. */
+export async function bindSession(sessionId: string, brainId: string): Promise<WireBinding> {
+  const value = await post<{ binding: WireBinding }>('bind-session', {
+    sessionId,
+    brainId,
+  })
+  return value.binding
+}
+
+/** Remove the binding of one session. */
+export async function unbindSession(sessionId: string): Promise<boolean> {
+  const value = await post<{ removed: boolean }>('unbind-session', { sessionId })
+  return value.removed
+}
+
+/** The brain bound to one session. */
+export async function sessionBinding(sessionId: string): Promise<{
+  binding: WireBinding | null
+  brain: WireBrain | null
+}> {
+  return post('session-binding', { sessionId })
+}
+
+/** The audit trail. */
+export async function listAudit(filter: {
+  brainId?: string
+  sessionId?: string
+  limit?: number
+} = {}): Promise<WireAuditEntry[]> {
+  const value = await post<{ entries: WireAuditEntry[] }>('audit', filter)
+  return value.entries
+}
+
+/**
+ * Forward a client-side failure to the host log.
+ *
+ * The browser console is the only other place a render error shows up, and it
+ * is not reachable from a server console; the host log is.
+ */
+export async function reportClientError(
+  where: string,
+  detail: string,
+  level: 'info' | 'warn' = 'warn',
+): Promise<void> {
+  await post('client-log', { where, detail, level })
+}

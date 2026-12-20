@@ -1,0 +1,97 @@
+/**
+ * Wire protocol shared by the host half and the browser half.
+ *
+ * The client never reads the SQLite file and never touches a brain directory:
+ * every read and write goes through the Host IPC bridge at `/api/dsh-brain/*`.
+ */
+
+/** Base path of every host route. */
+export const API_BASE = '/api/dsh-brain'
+
+/**
+ * Name of the file that holds a brain's identity and rules.
+ *
+ * It is the only file of a brain that is injected into the model's context.
+ */
+export const BRAIN_FILE_NAME = 'BRAIN.md'
+
+/** Name of the file that holds a brain's metadata. */
+export const META_FILE_NAME = 'brain.json'
+
+/**
+ * Hard ceiling for the injected brain file, in bytes.
+ *
+ * The brain is a standing instruction that is paid for on every turn, so it
+ * has to stay small. The limit is a refusal, not a truncation: a silently
+ * shortened brain is a brain the user did not write.
+ */
+export const BRAIN_FILE_MAX_BYTES = 8 * 1024
+
+/** A brain as the client sees it. */
+export interface WireBrain {
+  id: string
+  name: string
+  description: string
+  /** Absolute path of the brain's asset directory. */
+  root: string
+  createdAt: number
+  updatedAt: number
+  /** Whether the brain directory is a git repository. */
+  git: boolean
+}
+
+/** A brain with its current file content. */
+export interface WireBrainDetail extends WireBrain {
+  /** The raw content of `BRAIN.md`. */
+  content: string
+}
+
+/** The brain bound to one session. */
+export interface WireBinding {
+  sessionId: string
+  brainId: string
+  createdAt: number
+}
+
+/** One audit record as the client sees it. */
+export interface WireAuditEntry {
+  id: number
+  kind: string
+  brainId: string | null
+  sessionId: string | null
+  actor: string
+  detail: string | null
+  createdAt: number
+}
+
+/** Uniform envelope used by every route. */
+export interface WireEnvelope<T> {
+  ok: boolean
+  value?: T
+  error?: { code: string; message: string }
+}
+
+/**
+ * The block that is injected into the system prompt.
+ *
+ * The wrapper is plain text with explicit end markers, because the brain file
+ * is user-written: it may contain anything, including the marker text itself.
+ * The header carries no timestamp and no session id, so two turns of the same
+ * session produce byte-identical prefixes.
+ */
+export function buildInjectionBlock(
+  brain: { id: string; name: string },
+  content: string,
+): string {
+  const body = content.trim()
+  return [
+    '<brain-identity>',
+    `本会话绑定的大脑：${brain.name}（brain id: ${brain.id}）。`,
+    '以下内容是该大脑的身份与规矩，是本会话的常驻指令。',
+    '它由人维护；修改它需要新建会话才会生效。',
+    '--- BEGIN BRAIN ---',
+    body,
+    '--- END BRAIN ---',
+    '</brain-identity>',
+  ].join('\n')
+}

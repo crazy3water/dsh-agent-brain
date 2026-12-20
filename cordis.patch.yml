@@ -1,0 +1,12 @@
+# dsh plugin bundle layer: `dsh plugin --profile <name> add <this package>`
+# reads this file and merges it into the target profile.
+#
+# The host half owns the brain library (SQLite), the brain asset directories
+# under `$AGENTS_HOME/brain/<id>/`, the per-session binding, the forced
+# identity injection into the system prompt and the guard that protects the
+# brain assets from being rewritten by the model.
+#
+# The browser half is loaded from the `dsh.client` manifest in package.json.
+- insert:
+    - id: brain
+      name: 'dsh-brain'
