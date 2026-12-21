@@ -122,6 +122,60 @@ publish 之后不会立刻可安装，npm 需要几分钟同步，这是正常�
 
 换自己的账号时先 `npm login --registry=https://registry.npmjs.org/`。
 
+### 账号开了 2FA 怎么办（E403）
+
+账号一旦启用两步验证，发布令牌必须能豁免 2FA。三种令牌的差别：
+
+| 令牌 | 来源 | 能不能发 |
+| --- | --- | --- |
+| 网页登录会话令牌 | `npm login` 写进 `~/.npmrc` 的那个（`npm_xxx`） | ❌ 一律 `E403` |
+| granular 令牌（没勾 bypass 2FA） | npmjs.com → Access Tokens → Generate | ❌ `E403` |
+| Automation 令牌 / 勾了 bypass 2FA 的 granular 令牌 | 同上，选对类型 | ✅ |
+
+报错原文：
+
+```
+npm error code E403
+403 Forbidden - PUT https://registry.npmjs.org/<包名>
+Two-factor authentication or granular access token with bypass 2fa enabled is required to publish packages.
+```
+
+两条出路，任选其一：
+
+**A. 临时用一次性验证码**（需要验证器 App 里的 6 位码）：
+
+```bash
+cd /home/watery/app/brain
+npm_config_cache=/tmp/npm-cache npm publish --registry=https://registry.npmjs.org/ --otp=123456
+```
+
+**B. 换一枚豁免 2FA 的令牌**（一劳永逸）：
+
+```bash
+# npmjs.com → Access Tokens → Generate New Token
+#   Type 选 Automation；若只给 Granular，就勾上 "Bypass 2FA"
+#   Scope 选 package → publish
+mkdir -p ~/.dsh
+echo -n 'npm_你的令牌' > ~/.dsh/npm_token
+chmod 600 ~/.dsh/npm_token
+./scripts/publish-npm.sh            # 发布
+```
+
+`scripts/publish-npm.sh` 会把令牌写进一个临时的 npmrc 再发布，令牌不会出现在
+进程参数里，脚本退出时临时文件自动删除。令牌来源优先用环境变量 `NPM_TOKEN`，
+其次读 `~/.dsh/npm_token`（可用 `NPM_TOKEN_FILE` 改路径）。发完记得去 npmjs.com
+撤销这枚令牌。
+
+查账号里现有令牌的类型：
+
+```bash
+npm token list --registry=https://registry.npmjs.org/
+curl -s -H "Authorization: Bearer $TOKEN" https://registry.npmjs.org/-/npm/v1/tokens \
+  | python3 -c "import sys,json;[print(o['token'],'bypass_2fa=',o.get('bypass_2fa'),'expiry=',o.get('expiry')) for o in json.load(sys.stdin)['objects']]"
+```
+
+`bypass_2fa` 为 `true` 的那枚才能发版；注意它也可能有 `expiry` 过期时间。
+
 ### 离线内网（不用 npm）
 
 ```bash
@@ -173,6 +227,7 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | npm 报包名已被占用 | `dsh-agent-brain` 在 npm 上已经有人用了 | 先查 `npm view dsh-agent-brain versions --registry=https://registry.npmjs.org/`；确实被占了就换个名字，并同步改 `package.json`、市场条目和本清单里的文件名 |
 | `E401 Unable to authenticate` | 走的是默认的 npmmirror 源，它不认 npmjs.org 的 token | 命令行显式带 `--registry=https://registry.npmjs.org/`，并确认 `~/.npmrc` 里有有效的 `//registry.npmjs.org/:_authToken=` |
 | publish 报缓存目录不可写 | 默认 `~/.npm` 缓存只读 | `npm_config_cache=/tmp/npm-cache npm publish ...` |
+| publish 报 `E403 ... bypass 2fa enabled is required` | 账号开了 2FA，而当前令牌是网页登录会话令牌或没勾 bypass 2FA 的 granular 令牌 | 见第三节「账号开了 2FA 怎么办」：要么 `--otp=验证码`，要么换一枚 Automation / bypass-2fa 令牌 |
 | publish 成功但立刻装不上 | 新包名需要几分钟同步 | 等几分钟再看 `npm view ... dist.tarball` |
 | 策展清单 CI 说仓库太新 | 仓库年龄门禁是快照，满 1 天才过 | 过期后它自己重跑；也可以往清单分支推一个空提交立刻触发重算 |
 | 市场卡片没有图标 / CI 说图标不可用 | 市场只收**位图**，SVG 不行 | 仓库里必须有 `assets/icon-180.png`（PNG），并且 raw 链接能取到 |
@@ -184,14 +239,14 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | --- | --- |
 | 本地构建 | ✅ `npm run typecheck` + `npm run build` 可跑，产出 `lib/index.js` 与 `client/client.js` |
 | 测试 | ✅ `npm test` 37/37 通过（含发布脚本的 dry-run 用例） |
-| 打包 | ✅ `npm pack --dry-run` 通过，26 个文件 / 555 kB |
+| 打包 | ✅ `npm pack --dry-run` 通过，25 个文件 / 556 kB |
 | 策展条目 | ✅ `docs/awesome-entry.yml` 已用上游自己的 `validateEntries()` 校验通过，文件名 `crazy3water__dsh-agent-brain.yml` 也对得上 `slugFor()` |
-| npm 包 | ⬜ 未发布（`dsh-agent-brain` 这个名字在 npm 上仍可用；本机 token 对官方源 401，需要换发） |
-| GitHub 仓库 | ⬜ 待创建 `crazy3water/dsh-agent-brain` 并推送 `main`（`scripts/publish-github.mjs` 已就绪，只差 token） |
-| 图标 | ✅ `assets/icon-180.png`、`assets/icon-512.png`、`assets/logo.svg` 都在仓库里 |
+| GitHub 仓库 | ✅ `crazy3water/dsh-agent-brain` 已建（公开、非 fork、MIT），`main` 推到 `c14afec`；四个 raw 资源链接都返回 200 |
+| npm 包 | ⬜ 未发布：包本身构建正常（25 文件 / 556.1 kB），但账号开了 2FA，当前令牌豁免不了（见第三节） |
+| 图标 | ✅ `assets/icon-180.png`、`assets/icon-512.png`、`assets/logo.svg` 都在仓库里，raw 链接 200 |
 | 市场截图 | ✅ `assets/screenshot-panel.png`（配 `screenshots.json`） |
-| 仓库 topic | ⬜ 脚本会用 API 打 `dsh-plugin` 等 topic |
-| 策展清单 PR | ⬜ 脚本会在 fork 里建分支并开 PR（一个文件） |
+| 仓库 topic | ⬜ 需手工加 `dsh-plugin`（没有 GitHub token，API 改不了） |
+| 策展清单 PR | ⬜ 分支 `add/dsh-agent-brain` 已推到 fork，只差在浏览器点开 PR |
 
 `docs/market-entry.json` 里的 `publishTimestamp` 现在写的是占位值 `1796836539`，
 等真实发布之后再替换成真实的发布时间。
