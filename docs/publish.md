@@ -21,10 +21,16 @@ npm run watch         # 宿主半边和浏览器半边都热重建
 | `lib/index.js` | 宿主半边，ESM，DSH 的插件加载器直接 import |
 | `client/client.js` | 浏览器半边，CommonJS，GUI 的 client-module loader 装载 |
 
-装进 profile 实测：
+装进 profile 实测（两条路都行）：
 
 ```bash
 dsh plugin --profile web add /home/watery/app/brain
+```
+
+或在 DSH 的插件管理里装本地包（等价于上一步）：
+
+```
+plugin_manager install_bundle  target=dsh-agent-brain@link:/home/watery/app/brain
 ```
 
 装完**重启 `dsh web`**。改到 `client/client.js` 需要重建 Web 资源并刷新页面；
@@ -159,9 +165,10 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | 事项 | 状态 |
 | --- | --- |
 | 本地构建 | ✅ `npm run typecheck` + `npm run build` 可跑，产出 `lib/index.js` 与 `client/client.js` |
-| npm 包 | ⬜ 未发布 |
-| GitHub 仓库 | ⬜ 待创建 `crazy3water/dsh-agent-brain` 并推送 `main` |
-| 图标 | ⬜ 需要 `assets/icon-180.png` |
+| npm 包 | ⬜ 未发布（`dsh-agent-brain` 这个名字在 npm 上仍可用） |
+| GitHub 仓库 | ⬜ 待创建 `crazy3water/dsh-agent-brain` 并推送 `main`（本地分支已从 `master` 改名为 `main`） |
+| 图标 | ✅ `assets/icon-180.png`、`assets/icon-512.png`、`assets/logo.svg` 都在仓库里 |
+| 市场截图 | ✅ `assets/screenshot-panel.png`（配 `screenshots.json`） |
 | 仓库 topic | ⬜ 需要在 Settings → Topics 加 `dsh-plugin` |
 | 策展清单 PR | ⬜ 需要 fork 后提 PR（一个文件） |
 
