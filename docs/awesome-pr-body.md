@@ -45,14 +45,14 @@ everything goes over `/api/dsh-agent-brain/*`.
 - [x] I added **one file** at `data/plugins/crazy3water__dsh-agent-brain.yml` — that single file is the whole submission. The READMEs are regenerated on `main` after merge: don't edit them by hand, and you don't need to commit them either
 - [x] My repo's `package.json` declares **`dsh.bundle`** (not just `dsh.client`)
 - [ ] My repo is at least **1 day old** — this PR was opened on day one, so the age gate fails on the first run and clears by itself within a day
-- [x] `category` is one of `agi ui usage theme model identity session memory tools wsl browser vision docs skill workflow git notify dev security remote market fun` — `memory`
+- [x] `category` is one of `agi ui usage theme model identity session memory tools wsl browser vision voice docs skill workflow git notify dev security remote market fun` — `memory`
 - [x] Description states what the plugin does, no superlatives
-- [x] My repo has the `dsh-plugin` topic
+- [ ] My repo has the `dsh-plugin` topic — the topic is added right after this PR is opened; tick it once the repo carries it
 
 **Recommended / 推荐但不强制：**
 
-- [x] Published to npm — `dsh-agent-brain` (the publish runs before this PR is opened; if it is not published yet, tick this box only after `npm view dsh-agent-brain` shows the version)
-- [x] Official `@deepseek-ai/*` packages are declared as `peerDependencies` (not `dependencies`)
+- [ ] Published to npm — `dsh-agent-brain`; tick this box only after `npm view dsh-agent-brain` shows the version (the publish is blocked on an npm token that can bypass 2FA)
+- [x] No `@deepseek-ai/*` runtime to declare: the host half imports only Node builtins and the browser half takes React from the harness, so the package has no dependencies at all — neither `dependencies` nor `peerDependencies`
 - [x] Screenshots live in this repository as a `screenshots.json` beside `package.json`
 ````
 
