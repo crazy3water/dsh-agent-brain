@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Agent Brain">
+  <!--
+    dsh-agent-brain mark.
+
+    Concept: a page you own - the tile is a sheet with its top-right corner
+    folded back, and the fold shows a second sheet lying beneath it, so the
+    corner reads as layers of revisions rather than a plain dog-ear. The mind
+    is a single white mass whose folds flow unevenly across it, so it never
+    resolves into a face and never into a blob. In the lower-left corner, a
+    short branch of nodes with HEAD on the tip: the history you keep. Palette
+    is violet -> indigo, deliberately clear of the sibling plugin's blue.
+  -->
+  <defs>
+    <!-- the sheet itself -->
+    <linearGradient id="ab-page" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7c3aed" />
+      <stop offset="0.55" stop-color="#5b21b6" />
+      <stop offset="1" stop-color="#312e81" />
+    </linearGradient>
+    <!-- soft light falling in from the top-left -->
+    <radialGradient id="ab-light" cx="0.3" cy="0.22" r="0.9">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.30" />
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0.08" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+    <!-- a folded corner shows the back of the sheet, so it reads lighter -->
+    <linearGradient id="ab-fold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e9d5ff" />
+      <stop offset="1" stop-color="#a78bfa" />
+    </linearGradient>
+    <!-- the mind: cool white, tinted a little by the sheet beneath -->
+    <linearGradient id="ab-mind" x1="0.25" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#ffffff" />
+      <stop offset="1" stop-color="#ddd6fe" />
+    </linearGradient>
+  </defs>
+
+  <!-- the sheet: rounded square, top-right corner folded away -->
+  <path d="M32 4H100L124 28V96A28 28 0 0 1 96 124H32A28 28 0 0 1 4 96V32A28 28 0 0 1 32 4Z" fill="url(#ab-page)" />
+  <path d="M32 4H100L124 28V96A28 28 0 0 1 96 124H32A28 28 0 0 1 4 96V32A28 28 0 0 1 32 4Z" fill="url(#ab-light)" />
+  <!-- the fold, and the edge of the sheet lying underneath it -->
+  <path d="M100 4L124 28H100Z" fill="url(#ab-fold)" />
+  <path d="M100 4L124 28H115.5L100 12.5Z" fill="#8b5cf6" />
+
+  <!-- the mind, sitting on the sheet -->
+  <g transform="translate(0 4)">
+    <!-- cerebrum, its two lobes uneven so it reads as tissue and not a face -->
+    <path
+      d="M64 22
+         C74 20 84 25 88 32
+         C97 35 101 44 98 52
+         C103 60 99 70 92 72
+         C93 80 86 87 79 85
+         C75 90 69 91 64 88
+         C59 91 53 90 49 85
+         C42 87 35 80 36 72
+         C29 70 25 60 30 52
+         C27 44 31 35 40 32
+         C44 25 54 20 64 22Z"
+      fill="url(#ab-mind)" />
+
+    <!-- the folds of the cortex: uneven curls that flow across the mass -->
+    <g fill="none" stroke="#6d28d9" stroke-width="5" stroke-linecap="round">
+      <path d="M52 30C43 33 39 42 43 49C46 54 43 60 37 61" />
+      <path d="M71 28C81 31 86 40 82 48C79 55 82 60 87 59" />
+      <path d="M34 56C41 53 49 57 52 64" />
+      <path d="M93 62C85 60 79 64 77 70" />
+      <path d="M62 79C69 81 76 77 78 71" />
+    </g>
+  </g>
+
+  <!-- the history of the page: a branch of revisions, HEAD on the tip -->
+  <g stroke="#f5f3ff" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.85">
+    <path d="M27 110V98" />
+    <path d="M27 104C32 100 36 97 42 95" />
+  </g>
+  <g fill="#f5f3ff" opacity="0.85">
+    <circle cx="27" cy="110" r="4.6" />
+    <circle cx="27" cy="98" r="4.6" />
+    <circle cx="42" cy="95" r="5.4" />
+  </g>
+</svg>
