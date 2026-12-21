@@ -48,17 +48,34 @@ plugin_manager install_bundle  target=dsh-agent-brain@link:/home/watery/app/brai
 
 仓库地址要建在 `crazy3water/dsh-agent-brain`，`main` 分支推上去。
 
+**一条命令走完全程**（建仓 → 打 topic → 推 main → 建 fork 分支 → 开策展 PR）：
+
+```bash
+cd /home/watery/app/brain
+GITHUB_TOKEN=<带 repo + pull_request 权限的 token> node scripts/publish-github.mjs
+```
+
+先看它要干什么而不动网络：
+
+```bash
+node scripts/publish-github.mjs --dry-run
+```
+
+想先发 npm、marketplace PR 之后再开：加 `--skip-pr`。
+
+手工等价步骤：
+
 ```bash
 cd /home/watery/app/brain
 git remote -v                       # 确认 remote 指向新仓库
 git push -u origin main
 ```
 
-`package.json` 里这几处要跟着改到新仓库：
+`package.json` 里这几处已经改好了：
 
-| 字段 | 应该是 |
+| 字段 | 现在是 |
 | --- | --- |
-| `name` | `dsh-agent-brain`（npm 包名，发布前必须改） |
+| `name` | `dsh-agent-brain`（npm 包名） |
 | `repository.url` | `git+https://github.com/crazy3water/dsh-agent-brain.git` |
 | `bugs.url` | `https://github.com/crazy3water/dsh-agent-brain/issues` |
 | `homepage` | `https://github.com/crazy3water/dsh-agent-brain#readme` |
@@ -66,11 +83,12 @@ git push -u origin main
 还要做的两件事：
 
 1. **加 topic**：GitHub 仓库页 → Settings → Topics → 加 `dsh-plugin`。
-   策展清单要求仓库带这个 topic。
+   策展清单要求仓库带这个 topic。`scripts/publish-github.mjs` 会用 API 顺手打上。
 2. **图标**：`assets/icon-180.png` 必须存在并提交——市场卡片只收位图，SVG 不收
    （见第五节）。
 
-仓库年龄满 1 天之前策展清单的 CI 会拦一道，那是快照，过期自动重跑。
+仓库年龄满 1 天之前策展清单的 CI 会拦一道，那是快照，过期自动重跑
+（`regate.yml` 每 6 小时重判一次，不用重开 PR）。
 
 ## 三、npm
 
@@ -165,12 +183,15 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | 事项 | 状态 |
 | --- | --- |
 | 本地构建 | ✅ `npm run typecheck` + `npm run build` 可跑，产出 `lib/index.js` 与 `client/client.js` |
-| npm 包 | ⬜ 未发布（`dsh-agent-brain` 这个名字在 npm 上仍可用） |
-| GitHub 仓库 | ⬜ 待创建 `crazy3water/dsh-agent-brain` 并推送 `main`（本地分支已从 `master` 改名为 `main`） |
+| 测试 | ✅ `npm test` 37/37 通过（含发布脚本的 dry-run 用例） |
+| 打包 | ✅ `npm pack --dry-run` 通过，26 个文件 / 555 kB |
+| 策展条目 | ✅ `docs/awesome-entry.yml` 已用上游自己的 `validateEntries()` 校验通过，文件名 `crazy3water__dsh-agent-brain.yml` 也对得上 `slugFor()` |
+| npm 包 | ⬜ 未发布（`dsh-agent-brain` 这个名字在 npm 上仍可用；本机 token 对官方源 401，需要换发） |
+| GitHub 仓库 | ⬜ 待创建 `crazy3water/dsh-agent-brain` 并推送 `main`（`scripts/publish-github.mjs` 已就绪，只差 token） |
 | 图标 | ✅ `assets/icon-180.png`、`assets/icon-512.png`、`assets/logo.svg` 都在仓库里 |
 | 市场截图 | ✅ `assets/screenshot-panel.png`（配 `screenshots.json`） |
-| 仓库 topic | ⬜ 需要在 Settings → Topics 加 `dsh-plugin` |
-| 策展清单 PR | ⬜ 需要 fork 后提 PR（一个文件） |
+| 仓库 topic | ⬜ 脚本会用 API 打 `dsh-plugin` 等 topic |
+| 策展清单 PR | ⬜ 脚本会在 fork 里建分支并开 PR（一个文件） |
 
 `docs/market-entry.json` 里的 `publishTimestamp` 现在写的是占位值 `1796836539`，
 等真实发布之后再替换成真实的发布时间。
