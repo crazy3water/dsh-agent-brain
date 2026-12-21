@@ -6,7 +6,7 @@
  * active theme, light or dark, without knowing anything about it.
  */
 
-const STYLE_ID = 'dsh-brain-styles'
+const STYLE_ID = 'dsh-agent-brain-styles'
 
 const STYLES = `
 .dsh-br-root {

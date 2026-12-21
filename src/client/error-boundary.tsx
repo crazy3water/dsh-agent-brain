@@ -45,7 +45,7 @@ export class BrainErrorBoundary extends Component<
     return (
       <div className="dsh-br-root">
         <div className="dsh-br-error">
-          <strong>大脑面板渲染失败 / The brain panel failed to render</strong>
+          <strong>{translate('error.render')}</strong>
           <pre className="dsh-br-errorDetail">{error.message}</pre>
           {info ? <pre className="dsh-br-errorDetail">{info}</pre> : null}
           <button

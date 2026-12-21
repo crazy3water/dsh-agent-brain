@@ -22,7 +22,7 @@ export function setClientContext(ctx: Context): void {
  */
 export function getClientContext(): Context {
   if (!clientContext) {
-    throw new Error('dsh-brain: 客户端上下文尚未就绪')
+    throw new Error('dsh-agent-brain: the client context is not ready yet')
   }
   return clientContext
 }

@@ -29,10 +29,10 @@ import { BrainPill } from './pill'
 import { installStyles } from './styles'
 
 /** Plugin identity inside the Web GUI. */
-export const name = 'dsh-brain'
+export const name = 'dsh-agent-brain'
 
 /** The tab type id; the panel body registers under the same key. */
-export const TAB_ID = 'dsh-brain'
+export const TAB_ID = 'dsh-agent-brain'
 
 /** The tab kind; `openTab` names a tab of this kind. */
 export const TAB_KIND = 'brain'
@@ -178,7 +178,7 @@ export function apply(ctx: Context): void {
                 openBrainManager(String(sessionId))
               } catch (error) {
                 ctx.logger?.warn?.(
-                  'dsh-brain: could not open the brain manager: %s',
+                  'dsh-agent-brain: could not open the brain manager: %s',
                   (error as Error)?.message ?? String(error),
                 )
               }

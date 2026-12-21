@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Build script for the dsh-brain plugin.
+// Build script for the dsh-agent-brain plugin.
 //
 // Two artifacts are produced:
 //   lib/index.js      — the host half, a plain ESM module the DSH loader imports.
@@ -67,7 +67,7 @@ async function wrapClient() {
   const raw = await readFile(resolve(root, 'client/client.js'), 'utf8')
   const body = raw.replace(/^\/\/# sourceMappingURL=.*$/m, '').trimEnd()
   const wrapped = `window.__ModuleLoader__.load({
-  id: "dsh-brain",
+  id: "dsh-agent-brain",
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;
@@ -91,14 +91,14 @@ async function main() {
     const clientCtx = await context(clientOptions)
     await hostCtx.watch()
     await clientCtx.watch()
-    console.log('[dsh-brain] watching…')
+    console.log('[dsh-agent-brain] watching…')
     return
   }
 
   await build(hostOptions)
   await build(clientOptions)
   await wrapClient()
-  console.log('[dsh-brain] build complete')
+  console.log('[dsh-agent-brain] build complete')
 }
 
 main().catch((error) => {

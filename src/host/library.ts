@@ -62,7 +62,7 @@ export class BrainLibrary {
    */
   createBrain(input: { name: string; description: string }): WireBrain {
     const name = input.name.trim()
-    if (!name) throw new BrainAssetError('brain/bad-name', '大脑需要一个名字')
+    if (!name) throw new BrainAssetError('brain/bad-name', 'A brain needs a name')
     const description = input.description.trim()
 
     const id = makeBrainId(name)
@@ -101,12 +101,12 @@ export class BrainLibrary {
    */
   updateBrainFile(id: string, content: string): WireBrainDetail {
     const brain = this.store.getBrain(id)
-    if (!brain) throw new BrainAssetError('brain/not-found', `大脑 ${id} 不存在`)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${id} does not exist`)
     writeBrainFile(brain.root, content)
     commitBrainFile(brain.root, 'brain: update BRAIN.md')
     const updated = this.store.updateBrain(id, {})
     const detail = this.getBrain(id)
-    if (!detail) throw new BrainAssetError('brain/not-found', `大脑 ${id} 不存在`)
+    if (!detail) throw new BrainAssetError('brain/not-found', `Brain ${id} does not exist`)
     this.store.appendAudit({
       kind: 'brain.updated',
       brainId: id,
@@ -127,8 +127,18 @@ export class BrainLibrary {
    */
   bindSession(sessionId: string, brainId: string): WireBinding {
     const brain = this.store.getBrain(brainId)
-    if (!brain) throw new BrainAssetError('brain/not-found', `大脑 ${brainId} 不存在`)
-    const binding = this.store.bindSession(sessionId, brainId)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
+    let binding: ReturnType<BrainStore['bindSession']>
+    try {
+      binding = this.store.bindSession(sessionId, brainId)
+    } catch (error) {
+      // The binding is immutable, so this is a request the user has to answer
+      // with a new session — not a broken server.
+      throw new BrainAssetError(
+        'brain/already-bound',
+        error instanceof Error ? error.message : String(error),
+      )
+    }
     this.store.appendAudit({
       kind: 'session.bound',
       brainId,

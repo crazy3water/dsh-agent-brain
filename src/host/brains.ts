@@ -41,7 +41,7 @@ export class BrainAssetError extends Error {
 }
 
 /** The files of a brain are ignored by git except the ones that matter. */
-const GITIGNORE = `# 大脑的渲染产物不入库：它是派生出来的，不是资产本身。
+const GITIGNORE = `# Rendered files of a brain are not committed: they are derived, not assets.
 render/
 `
 
@@ -69,21 +69,21 @@ export function makeBrainId(name: string): string {
  * brain nobody can maintain. Each section has one job.
  */
 export function brainTemplate(input: { name: string; description: string }): string {
-  const description = input.description.trim() || '（还没有写用途）'
+  const description = input.description.trim() || '(no purpose written yet)'
   return `# ${input.name}
 
-## 身份
-- 名字：${input.name}
-- 用途：${description}
+## Identity / 身份
+- Name: ${input.name}
+- Purpose: ${description}
 
-## 必读
-- （还没有写规则）
+## Rules / 必读
+- (no rules written yet)
 
-## 偏好
-- （还没有写偏好）
+## Preferences / 偏好
+- (no preferences written yet)
 
-## 禁忌
-- （还没有写禁忌）
+## Taboos / 禁忌
+- (no taboos written yet)
 `
 }
 
@@ -107,7 +107,7 @@ export function createBrainAssets(input: {
   root: string
 }): void {
   if (existsSync(input.root)) {
-    throw new BrainAssetError('brain/exists', `大脑目录已存在：${input.root}`)
+    throw new BrainAssetError('brain/exists', `The brain directory already exists: ${input.root}`)
   }
   mkdirSync(input.root, { recursive: true })
 
@@ -139,7 +139,7 @@ export function initBrainRepository(root: string, logger?: { warn?: (m: string) 
     return true
   } catch (error) {
     logger?.warn?.(
-      `[dsh-brain] 无法为 ${root} 建立 git 仓库：${(error as Error)?.message ?? String(error)}`,
+      `[dsh-agent-brain] cannot create a git repository for ${root}: ${(error as Error)?.message ?? String(error)}`,
     )
     return false
   }
@@ -176,7 +176,7 @@ export function writeBrainFile(root: string, content: string): void {
   if (bytes > BRAIN_FILE_MAX_BYTES) {
     throw new BrainAssetError(
       'brain/too-large',
-      `BRAIN.md 超过上限（${bytes} > ${BRAIN_FILE_MAX_BYTES} 字节）。请精简后重试。`,
+      `${BRAIN_FILE_NAME} is over the limit (${bytes} > ${BRAIN_FILE_MAX_BYTES} bytes). Shorten it and try again.`,
     )
   }
   writeFileSync(brainFilePath(root), content, 'utf8')

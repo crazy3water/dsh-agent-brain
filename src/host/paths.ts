@@ -6,9 +6,9 @@
  * - the SQLite library lives under `$DSH_HOME/storages/brain/`, following the
  *   harness-wide convention that everything a plugin owns lives under
  *   `$DSH_HOME/storages/<plugin-name>/`;
- * - the brain *assets* live under `$AGENTS_HOME/brain/<brain-id>/`, because a
- *   brain is a portable thing: copying that one directory copies the brain,
- *   its history and its rules.
+ * - the brain *assets* live under `~/.agents/brain/<brain-id>/` (override with
+ *   `$DSH_AGENTS_HOME`), because a brain is a portable thing: copying that one
+ *   directory copies the brain, its history and its rules.
  */
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path'
 /** Directory name used under `$DSH_HOME/storages`. */
 export const STORAGE_DIR_NAME = 'brain'
 
-/** Directory name used under `$AGENTS_HOME`. */
+/** Directory name used under the agents home. */
 export const BRAINS_DIR_NAME = 'brain'
 
 /** File name of the SQLite database inside the storage directory. */

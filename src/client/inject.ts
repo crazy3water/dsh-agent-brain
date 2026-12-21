@@ -52,7 +52,7 @@ export function assertInjectFace(face: InjectFace, where: string): InjectFace {
         typeof candidate.getSnapshot !== 'function'
       ) {
         throw new Error(
-          `dsh-brain: the ${where} inject face declares ${compartment}.${name}, ` +
+          `dsh-agent-brain: the ${where} inject face declares ${compartment}.${name}, ` +
             'which is not an observable source (subscribe + getSnapshot). ' +
             'A hook factory belongs in a child slot declaration, not in an entry face.',
         )

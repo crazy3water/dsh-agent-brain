@@ -1,5 +1,5 @@
 /**
- * Interactive panel verification for the dsh-brain plugin.
+ * Interactive panel verification for the dsh-agent-brain plugin.
  *
  * Opens the Web GUI, clicks the dock's "管理" button (the brain manager entry),
  * and captures the right sidebar panel that opens.

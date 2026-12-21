@@ -69,7 +69,7 @@ export function installBrainInjection(
 
   const fiber = agent.ctx.inject(['systemPrompt'], (scope) => {
     scope.systemPrompt.section({
-      name: 'dsh-brain:identity',
+      name: 'dsh-agent-brain:identity',
       // Right after the harness identity and before the deployment persona:
       // the brain says who the agent is, the persona says what role it plays.
       order: scope.systemPrompt.getSectionOrder('HARNESS_IDENTITY') + 10,
@@ -91,7 +91,7 @@ export function installBrainInjection(
   })
 
   ctx.logger?.info?.(
-    `dsh-brain: session ${sessionId} carries brain ${brain.id} (${bytes} bytes)`,
+    `dsh-agent-brain: session ${sessionId} carries brain ${brain.id} (${bytes} bytes)`,
   )
 
   return () => {
@@ -147,8 +147,9 @@ export function registerBrainGuard(ctx: Context, store: BrainStore): () => void 
     })
 
     return (
-      `大脑资产由人维护：模型不能改写 ${target}（大脑「${brain.name}」）。` +
-      `请把修改建议交给用户，由用户在大脑面板或 ${BRAIN_FILE_NAME} 里落笔。`
+      `The brain assets are maintained by a human: the model may not rewrite ${target} ` +
+      `(brain "${brain.name}"). Hand the change over to the user, who writes it in the ` +
+      `brain panel or in ${BRAIN_FILE_NAME}.`
     )
   }
   return ctx.tools.guard(guard)

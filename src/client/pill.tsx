@@ -74,7 +74,7 @@ export function BrainPill(props: BrainPillProps): JSX.Element | null {
   const name = brain ? brain.name : translate('pill.none')
 
   return (
-    <span className="dsh-br-pill-anchor" data-composer-stat="dsh-brain">
+    <span className="dsh-br-pill-anchor" data-composer-stat="dsh-agent-brain">
       <button
         type="button"
         className={`dsh-br-pill${brain ? ' bound' : ' unbound'}`}

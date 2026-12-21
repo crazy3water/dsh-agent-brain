@@ -4,7 +4,7 @@
  * It owns four things:
  *
  * 1. the SQLite library (brains, session bindings, audit trail);
- * 2. the brain asset directories under `$AGENTS_HOME/brain/<id>/`;
+ * 2. the brain asset directories under `~/.agents/brain/<id>/`;
  * 3. the IPC bridge the sidebar panel talks to;
  * 4. the injection and the guard — the two ways the plugin reaches the model.
  *
@@ -23,7 +23,7 @@ import { databasePath, resolveAgentsHome } from './paths'
 import { BrainStore } from './store'
 
 /** Plugin identity inside the harness. */
-export const name = 'dsh-brain'
+export const name = 'dsh-agent-brain'
 
 /**
  * Host services this plugin needs.
@@ -43,7 +43,7 @@ export const inject = ['connection', 'tools']
 export interface Config {
   /** Override for `$DSH_HOME`; the database lives under `<home>/storages/brain`. */
   home?: string
-  /** Override for `$AGENTS_HOME`; the brain directories live under `<home>/brain`. */
+  /** Override for the agents home; the brain directories live under `<home>/brain`. */
   agentsHome?: string
   /** Override for the SQLite file path. */
   databasePath?: string
@@ -70,8 +70,8 @@ interface AgentLike {
  */
 function warn(ctx: Context, message: string, detail?: string): void {
   try {
-    if (detail === undefined) ctx.logger?.warn?.(`dsh-brain: ${message}`)
-    else ctx.logger?.warn?.(`dsh-brain: ${message}`, detail)
+    if (detail === undefined) ctx.logger?.warn?.(`dsh-agent-brain: ${message}`)
+    else ctx.logger?.warn?.(`dsh-agent-brain: ${message}`, detail)
   } catch {
     // A logger that throws is not worth a second failure.
   }
@@ -82,7 +82,7 @@ function warn(ctx: Context, message: string, detail?: string): void {
  */
 export async function apply(ctx: Context, config?: Config): Promise<void> {
   if (config?.enabled === false) {
-    ctx.logger?.info?.('dsh-brain: disabled by configuration')
+    ctx.logger?.info?.('dsh-agent-brain: disabled by configuration')
     return
   }
 
@@ -95,7 +95,7 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
     path,
     logger: {
       warn: (message: string) => {
-        ctx.logger?.warn?.(`dsh-brain: ${message}`)
+        ctx.logger?.warn?.(`dsh-agent-brain: ${message}`)
       },
     },
   })
@@ -105,7 +105,7 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
     root: resolveAgentsHome(config?.agentsHome),
     logger: {
       warn: (message: string) => {
-        ctx.logger?.warn?.(`dsh-brain: ${message}`)
+        ctx.logger?.warn?.(`dsh-agent-brain: ${message}`)
       },
     },
   })
@@ -183,10 +183,10 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
       database.close()
       throw error
     }
-  }, 'dsh-brain: lifetime')
+  }, 'dsh-agent-brain: lifetime')
 
   ctx.logger?.info?.(
-    `dsh-brain: library ready at ${path} (schema v${database.version})`,
+    `dsh-agent-brain: library ready at ${path} (schema v${database.version})`,
   )
 }
 
@@ -205,7 +205,13 @@ export {
   writeBrainFile,
 } from './brains'
 export { databasePath, brainsRoot, resolveAgentsHome, resolveDshHome } from './paths'
-export { API_BASE, BRAIN_FILE_MAX_BYTES, BRAIN_FILE_NAME, META_FILE_NAME } from '../shared/protocol'
+export {
+  API_BASE,
+  BRAIN_FILE_MAX_BYTES,
+  BRAIN_FILE_NAME,
+  META_FILE_NAME,
+  buildInjectionBlock,
+} from '../shared/protocol'
 export type {
   WireAuditEntry,
   WireBinding,

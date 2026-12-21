@@ -1,9 +1,9 @@
 /**
- * Client-half verification for the dsh-brain plugin.
+ * Client-half verification for the dsh-agent-brain plugin.
  *
  * Opens the Web GUI in a headless browser, lets the client bundle boot, and
  * checks the three client entry points:
- *   - the right-sidebar tab type "dsh-brain";
+ *   - the right-sidebar tab type "dsh-agent-brain";
  *   - the composer dock entry;
  *   - the session header utility button.
  *

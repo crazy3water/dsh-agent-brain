@@ -1,7 +1,7 @@
 /**
  * Client-side view of the host IPC bridge.
  *
- * Every call goes through the `/api/dsh-brain/*` routes the host half
+ * Every call goes through the `/api/dsh-agent-brain/*` routes the host half
  * registers; the browser never touches the SQLite file or a brain directory.
  */
 import { API_BASE } from '../shared/protocol'
@@ -32,12 +32,12 @@ async function post<T>(route: string, body: unknown = {}): Promise<T> {
     envelope = JSON.parse(text) as WireEnvelope<T>
   } catch {
     throw new Error(
-      `dsh-brain: ${route} answered "${text.slice(0, 80)}" (HTTP ${response.status}). ` +
-        '宿主半边可能没有加载。',
+      `dsh-agent-brain: ${route} answered "${text.slice(0, 80)}" (HTTP ${response.status}). ` +
+        'The host half may not be loaded.',
     )
   }
   if (!envelope.ok) {
-    throw new Error(envelope.error?.message ?? `dsh-brain: ${route} failed`)
+    throw new Error(envelope.error?.message ?? `dsh-agent-brain: ${route} failed`)
   }
   return envelope.value as T
 }

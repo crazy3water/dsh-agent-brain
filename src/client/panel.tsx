@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import * as api from './api'
 import { bumpBrainVersion, getBrainVersion, subscribeBrainVersion } from './bus'
 import { getClientContext, serviceOf } from './context'
-import { translate } from './i18n'
+import { translate, translateOr } from './i18n'
 import type { WireAuditEntry, WireBrain, WireBrainDetail } from '../shared/protocol'
 
 /** Props the sidebar seat hands to the panel body. */
@@ -28,16 +28,6 @@ export interface BrainPanelProps {
 interface CreateState {
   name: string
   description: string
-}
-
-/** The audit kinds the panel knows how to name. */
-const AUDIT_LABELS: Record<string, string> = {
-  'brain.created': '大脑创建',
-  'brain.updated': '大脑文件更新',
-  'session.bound': '会话绑定',
-  'session.unbound': '会话解绑',
-  inject: '注入',
-  'guard.block': '写入拦截',
 }
 
 /**
@@ -382,7 +372,7 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
             {audit.map((entry) => (
               <div className="dsh-br-audit-row" key={entry.id}>
                 <span className="dsh-br-audit-kind">
-                  {AUDIT_LABELS[entry.kind] ?? entry.kind}
+                  {translateOr(`audit.${entry.kind}`, entry.kind)}
                 </span>
                 <span className="dsh-br-audit-detail">
                   {entry.brainId ?? ''} {entry.detail ?? ''}

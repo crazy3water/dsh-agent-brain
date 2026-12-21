@@ -6,6 +6,7 @@ import { useEffect } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { reportClientError } from './api'
 import { BrainIcon } from './icons'
+import { translate } from './i18n'
 
 /** Props the session-header seat hands to the component. */
 export interface BrainHeaderButtonProps {
@@ -27,7 +28,7 @@ export function BrainHeaderButton(props: BrainHeaderButtonProps): JSX.Element {
     <button
       type="button"
       className="dsh-br-headerButton"
-      title="大脑"
+      title={translate('header.title')}
       onClick={() => {
         const sessionId = props.session?.sessionId
         if (!sessionId) return

@@ -141,7 +141,7 @@ export function migrate(
         // The transaction may already be gone.
       }
       logger?.warn?.(
-        `[dsh-brain] migration ${migration.version} (${migration.name}) failed: ${String(error)}`,
+        `[dsh-agent-brain] migration ${migration.version} (${migration.name}) failed: ${String(error)}`,
       )
       throw error
     }

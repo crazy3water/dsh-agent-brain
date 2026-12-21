@@ -2,11 +2,11 @@
  * Wire protocol shared by the host half and the browser half.
  *
  * The client never reads the SQLite file and never touches a brain directory:
- * every read and write goes through the Host IPC bridge at `/api/dsh-brain/*`.
+ * every read and write goes through the Host IPC bridge at `/api/dsh-agent-brain/*`.
  */
 
 /** Base path of every host route. */
-export const API_BASE = '/api/dsh-brain'
+export const API_BASE = '/api/dsh-agent-brain'
 
 /**
  * Name of the file that holds a brain's identity and rules.
@@ -86,9 +86,9 @@ export function buildInjectionBlock(
   const body = content.trim()
   return [
     '<brain-identity>',
-    `本会话绑定的大脑：${brain.name}（brain id: ${brain.id}）。`,
-    '以下内容是该大脑的身份与规矩，是本会话的常驻指令。',
-    '它由人维护；修改它需要新建会话才会生效。',
+    `The brain bound to this session: ${brain.name} (brain id: ${brain.id}).`,
+    'The content below is the identity and the rules of this brain; it is a standing instruction for this session.',
+    'It is maintained by a human; a change takes effect in the next session.',
     '--- BEGIN BRAIN ---',
     body,
     '--- END BRAIN ---',

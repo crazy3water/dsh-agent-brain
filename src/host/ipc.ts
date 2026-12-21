@@ -2,7 +2,7 @@
  * Host IPC bridge.
  *
  * The browser half never touches the SQLite file and never touches a brain
- * directory: it talks to these exact Fetch routes under `/api/dsh-brain/*`,
+ * directory: it talks to these exact Fetch routes under `/api/dsh-agent-brain/*`,
  * which the Connection service mounts on the shared `/api` channel.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -49,7 +49,12 @@ function errorEnvelope(error: unknown): Response {
     )
   }
   if (error instanceof BrainAssetError) {
-    const status = error.code === 'brain/not-found' ? 404 : 400
+    const status =
+      error.code === 'brain/not-found'
+        ? 404
+        : error.code === 'brain/already-bound'
+          ? 409
+          : 400
     return jsonResponse(
       { ok: false, error: { code: error.code, message: error.message } },
       status,
@@ -57,7 +62,7 @@ function errorEnvelope(error: unknown): Response {
   }
   const message = error instanceof Error ? error.message : String(error)
   return jsonResponse(
-    { ok: false, error: { code: 'dsh-brain/internal', message } },
+    { ok: false, error: { code: 'dsh-agent-brain/internal', message } },
     500,
   )
 }
@@ -69,13 +74,13 @@ async function readBody<T>(request: Request): Promise<T> {
   try {
     return (await request.json()) as T
   } catch {
-    throw new RouteError(400, 'dsh-brain/bad-json', 'request body is not valid JSON')
+    throw new RouteError(400, 'dsh-agent-brain/bad-json', 'request body is not valid JSON')
   }
 }
 
 function requireString(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new RouteError(400, 'dsh-brain/bad-request', `${field} must be a non-empty string`)
+    throw new RouteError(400, 'dsh-agent-brain/bad-request', `${field} must be a non-empty string`)
   }
   return value
 }
@@ -112,7 +117,7 @@ function registerRoute(
     // The route is registered on the *connection service's* context, so it
     // outlives this effect unless the disposer is called.
     return () => dispose()
-  }, `dsh-brain: ${name}`)
+  }, `dsh-agent-brain: ${name}`)
 }
 
 /**
@@ -159,7 +164,7 @@ export function registerIpcRoutes(
     const input = (body ?? {}) as Record<string, unknown>
     const brain = library.getBrain(requireString(input.id, 'id'))
     if (!brain) {
-      throw new RouteError(404, 'brain/not-found', `大脑 ${String(input.id)} 不存在`)
+      throw new RouteError(404, 'brain/not-found', `Brain ${String(input.id)} does not exist`)
     }
     return { brain }
   })
@@ -208,8 +213,8 @@ export function registerIpcRoutes(
     const where = optionalString(input.where) ?? 'client'
     const detail = optionalString(input.detail) ?? ''
     const level = optionalString(input.level) ?? 'warn'
-    if (level === 'info') ctx.logger?.info?.(`dsh-brain: ${where}: %s`, detail)
-    else ctx.logger?.warn?.(`dsh-brain: ${where}: %s`, detail)
+    if (level === 'info') ctx.logger?.info?.(`dsh-agent-brain: ${where}: %s`, detail)
+    else ctx.logger?.warn?.(`dsh-agent-brain: ${where}: %s`, detail)
     return { logged: true }
   })
 }

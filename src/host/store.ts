@@ -158,7 +158,7 @@ export class BrainStore {
     if (existing) {
       if (existing.brainId === brainId) return existing
       throw new Error(
-        `会话 ${sessionId} 已经绑定到大脑 ${existing.brainId}。切换大脑需要新建会话。`,
+        `Session ${sessionId} is already bound to brain ${existing.brainId}. Switching brains needs a new session.`,
       )
     }
     const now = Date.now()
