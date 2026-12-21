@@ -155,16 +155,30 @@ npm_config_cache=/tmp/npm-cache npm publish --registry=https://registry.npmjs.or
 # npmjs.com → Access Tokens → Generate New Token
 #   Type 选 Automation；若只给 Granular，就勾上 "Bypass 2FA"
 #   Scope 选 package → publish
-mkdir -p ~/.dsh
-echo -n 'npm_你的令牌' > ~/.dsh/npm_token
-chmod 600 ~/.dsh/npm_token
-./scripts/publish-npm.sh            # 发布
+printf '%s' 'npm_你的令牌' > tmp/npm_token   # tmp/ 在 .gitignore 里
+chmod 600 tmp/npm_token
+NPM_TOKEN_FILE=tmp/npm_token ./scripts/publish-npm.sh
 ```
 
 `scripts/publish-npm.sh` 会把令牌写进一个临时的 npmrc 再发布，令牌不会出现在
 进程参数里，脚本退出时临时文件自动删除。令牌来源优先用环境变量 `NPM_TOKEN`，
-其次读 `~/.dsh/npm_token`（可用 `NPM_TOKEN_FILE` 改路径）。发完记得去 npmjs.com
-撤销这枚令牌。
+其次读 `~/.dsh/npm_token`（可用 `NPM_TOKEN_FILE` 改路径；`~/.dsh` 在某些机器上
+是只读的，就用工作区里的 `tmp/npm_token`）。发完记得去 npmjs.com 撤销这枚令牌。
+
+**发布前先验令牌**：`scripts/publish-npm.sh` 会自动调
+`scripts/check-npm-token.mjs`，读出令牌的 `bypass_2fa`、权限和有效期，不通过就
+中止。也可以单独跑：
+
+```bash
+node scripts/check-npm-token.mjs "$(cat tmp/npm_token)"
+```
+
+退出码：`0` 能发、`2` 令牌无效、`4` 豁免不了 2FA。
+
+> **复制粘贴会把 `O` 变成 `0`。** npm 令牌的字母数字混排，页面上看着是 `O`，
+> 复制到别处就可能变成 `0`（`I`/`l`/`1` 同理）。肉眼完全看不出来，但注册表会
+> 判你 401。**所以永远用上面的校验脚本确认一次再发**，别靠 publish 的报错来
+> 猜。
 
 查账号里现有令牌的类型：
 

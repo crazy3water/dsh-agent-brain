@@ -32,6 +32,14 @@ if [ -z "$token" ]; then
   exit 1
 fi
 
+# 发布前先验令牌：账号开了 2FA 时，只有 Automation / bypass-2fa 的令牌能发版。
+# 先验再发，免得白跑一趟 publish 再吃一个 E403。
+echo "==> 校验令牌"
+if ! node "$ROOT/scripts/check-npm-token.mjs" "$token"; then
+  echo "令牌没通过发布前检查，已中止（什么也没发出去）" >&2
+  exit 1
+fi
+
 # 临时 npmrc：只放这一个令牌，且用完即删，避免令牌出现在进程参数里。
 tmp_rc="$(mktemp)"
 chmod 600 "$tmp_rc"
