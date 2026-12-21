@@ -1,0 +1,42 @@
+{
+  "name": "dsh-agent-brain",
+  "title": {
+    "en": "Agent Brain",
+    "zh": "大脑"
+  },
+  "description": {
+    "en": "A brain you own: the identity of an agent lives in a file on your disk, is injected into the system prompt of every session bound to it, and cannot be rewritten by the model.",
+    "zh": "一颗属于你的大脑：智能体的身份写在磁盘上的文件里，注入到每个绑定它的会话的 system prompt，模型自己改不了。"
+  },
+  "homepage": "https://github.com/crazy3water/dsh-agent-brain",
+  "repository": {
+    "url": "https://github.com/crazy3water/dsh-agent-brain"
+  },
+  "metadata": {
+    "category": [
+      "memory",
+      "agent"
+    ],
+    "keywords": [
+      "brain",
+      "agent-identity",
+      "system-prompt",
+      "memory",
+      "git"
+    ],
+    "labels": [],
+    "sortKeys": {}
+  },
+  "versions": [
+    {
+      "version": "0.1.0",
+      "publishTimestamp": 1796836539,
+      "source": {
+        "type": "npm"
+      },
+      "engines": {
+        "dsh": ">=0.2.2-rc.1"
+      }
+    }
+  ]
+}

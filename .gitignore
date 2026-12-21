@@ -17,3 +17,4 @@ coverage/
 
 # Scratch space for verification screenshots and probes.
 tmp/
+assets/.screenshot.html

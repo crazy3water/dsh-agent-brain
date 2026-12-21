@@ -1,0 +1,199 @@
+/**
+ * The IPC bridge between the browser panel and the host.
+ *
+ * The panel never touches the database; it posts JSON to the routes under
+ * `/api/dsh-agent-brain/*`. These tests pin the envelope, the error codes and
+ * the rule that a session can only be bound to one brain.
+ */
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+
+const {
+  API_BASE,
+  BrainLibrary,
+  BrainStore,
+  openDatabase,
+  registerIpcRoutes,
+} = await import('../lib/index.js')
+
+/** A host context that records the registered routes. */
+function fakeContext() {
+  const routes = new Map()
+  const ctx = {
+    logger: { info() {}, warn() {}, error() {} },
+    effect(execute) {
+      const disposer = execute()
+      return () => {
+        if (typeof disposer === 'function') disposer()
+      }
+    },
+    connection: {
+      fetch: {
+        register(definition) {
+          routes.set(definition.path, definition)
+          return () => routes.delete(definition.path)
+        },
+      },
+    },
+  }
+  return { ctx, routes }
+}
+
+/** A library, its routes and a helper that posts JSON to a route. */
+async function withRoutes(run) {
+  const directory = mkdtempSync(join(tmpdir(), 'agent-brain-ipc-'))
+  const database = openDatabase({ path: join(directory, 'brain.db') })
+  const store = new BrainStore(database.db)
+  const library = new BrainLibrary(store, { root: join(directory, 'brains') })
+  const { ctx, routes } = fakeContext()
+  const bound = []
+  registerIpcRoutes(ctx, library, { onSessionBound: (sessionId) => bound.push(sessionId) })
+
+  async function post(route, body) {
+    const definition = routes.get(`${API_BASE}/${route}`)
+    assert.ok(definition, `the route ${route} is registered`)
+    const request = new Request(`http://localhost${definition.path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const response = await definition.fetch(request)
+    return { status: response.status, payload: await response.json() }
+  }
+
+  try {
+    await run({ library, store, post, bound, routes })
+  } finally {
+    database.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+test('every route lives under the plugin prefix', async () => {
+  await withRoutes(({ routes }) => {
+    const paths = [...routes.keys()].sort()
+    assert.deepEqual(paths, [
+      '/api/dsh-agent-brain/audit',
+      '/api/dsh-agent-brain/bind-session',
+      '/api/dsh-agent-brain/client-log',
+      '/api/dsh-agent-brain/create-brain',
+      '/api/dsh-agent-brain/get-brain',
+      '/api/dsh-agent-brain/list-brains',
+      '/api/dsh-agent-brain/session-binding',
+      '/api/dsh-agent-brain/state',
+      '/api/dsh-agent-brain/unbind-session',
+      '/api/dsh-agent-brain/update-brain-file',
+    ])
+  })
+})
+
+test('the state route reports the library counters', async () => {
+  await withRoutes(async ({ post }) => {
+    const { status, payload } = await post('state', {})
+    assert.equal(status, 200)
+    assert.equal(payload.ok, true)
+    assert.equal(payload.value.enabled, true)
+    assert.equal(payload.value.brains, 0)
+  })
+})
+
+test('a brain is created, listed and read back', async () => {
+  await withRoutes(async ({ post }) => {
+    const created = await post('create-brain', { name: 'Editor', description: 'drafts' })
+    assert.equal(created.status, 200)
+    const brain = created.payload.value.brain
+    assert.equal(brain.name, 'Editor')
+    assert.equal(brain.git, true)
+
+    const listed = await post('list-brains', {})
+    assert.equal(listed.payload.value.brains.length, 1)
+
+    const fetched = await post('get-brain', { id: brain.id })
+    assert.equal(fetched.payload.value.brain.id, brain.id)
+    assert.match(fetched.payload.value.brain.content, /Identity \/ 身份/)
+  })
+})
+
+test('the identity file is written through the route', async () => {
+  await withRoutes(async ({ post }) => {
+    const created = await post('create-brain', { name: 'Editor' })
+    const id = created.payload.value.brain.id
+
+    const updated = await post('update-brain-file', {
+      id,
+      content: '# Editor\n\nAnswer in one sentence.\n',
+    })
+    assert.equal(updated.status, 200)
+    assert.match(updated.payload.value.brain.content, /Answer in one sentence\./)
+  })
+})
+
+test('a session is bound, and binding it twice to another brain is refused', async () => {
+  await withRoutes(async ({ post, bound }) => {
+    const first = (await post('create-brain', { name: 'First' })).payload.value.brain
+    const second = (await post('create-brain', { name: 'Second' })).payload.value.brain
+
+    const bind = await post('bind-session', { sessionId: 'session-1', brainId: first.id })
+    assert.equal(bind.status, 200)
+    assert.equal(bind.payload.value.binding.brainId, first.id)
+    assert.deepEqual(bound, ['session-1'], 'the host is told to install the injection')
+
+    const conflict = await post('bind-session', { sessionId: 'session-1', brainId: second.id })
+    assert.equal(conflict.status, 409)
+    assert.equal(conflict.payload.ok, false)
+    assert.equal(conflict.payload.error.code, 'brain/already-bound')
+    assert.match(conflict.payload.error.message, /Switching brains needs a new session/)
+
+    const lookup = await post('session-binding', { sessionId: 'session-1' })
+    assert.equal(lookup.payload.value.binding.brainId, first.id)
+    assert.equal(lookup.payload.value.brain.id, first.id)
+
+    const unbind = await post('unbind-session', { sessionId: 'session-1' })
+    assert.equal(unbind.payload.value.removed, true)
+
+    const after = await post('session-binding', { sessionId: 'session-1' })
+    assert.equal(after.payload.value.binding, null)
+    assert.equal(after.payload.value.brain, null)
+  })
+})
+
+test('the audit route can be filtered', async () => {
+  await withRoutes(async ({ post }) => {
+    const brain = (await post('create-brain', { name: 'Audited' })).payload.value.brain
+    await post('bind-session', { sessionId: 'session-7', brainId: brain.id })
+
+    const all = await post('audit', {})
+    assert.ok(all.payload.value.entries.length >= 2)
+
+    const filtered = await post('audit', { sessionId: 'session-7' })
+    assert.ok(filtered.payload.value.entries.length >= 1)
+    assert.ok(filtered.payload.value.entries.every((entry) => entry.sessionId === 'session-7'))
+  })
+})
+
+test('bad input is refused with a stable code', async () => {
+  await withRoutes(async ({ post, routes }) => {
+    const missingName = await post('create-brain', {})
+    assert.equal(missingName.status, 400)
+    assert.equal(missingName.payload.error.code, 'dsh-agent-brain/bad-request')
+    assert.match(missingName.payload.error.message, /name must be a non-empty string/)
+
+    const missingBrain = await post('get-brain', { id: 'nope' })
+    assert.equal(missingBrain.status, 404)
+    assert.equal(missingBrain.payload.error.code, 'brain/not-found')
+
+    const definition = routes.get(`${API_BASE}/state`)
+    const broken = await definition.fetch(
+      new Request(`http://localhost${definition.path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{not json',
+      }),
+    )
+    assert.equal(broken.status, 400)
+    assert.equal((await broken.json()).error.code, 'dsh-agent-brain/bad-json')
+  })
+})

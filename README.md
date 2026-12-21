@@ -1,130 +1,178 @@
-# dsh-brain
+# dsh-agent-brain
 
-给 DeepSeek Harness 装一颗**属于你的**大脑。
+Give the DeepSeek Harness a brain that belongs to **you**.
 
-一个「大脑」是一个目录，里面写着这个智能体的身份、规矩、偏好和禁忌。它在你自己的磁盘上，由你维护，由 git 记录历史，然后被**强制注入**进每一个绑定了它的会话的 system prompt。
+A *brain* is a directory. It holds the identity, the rules, the preferences and the taboos of an agent. It lives on your disk, you maintain it, git records its history, and it is **forced** into the system prompt of every session bound to it.
 
-模型可以读它，但不能改它。
+The model can read it. The model cannot rewrite it.
 
 ```text
-~/.agents/brain/测试大脑-n7mz0a/
-  BRAIN.md      ← 身份与规矩。被注入进每一条消息。
-  brain.json    ← 元数据，供插件索引
+~/.agents/brain/writing-assistant-n7mz0a/
+  BRAIN.md      ← identity and rules. Injected into every turn.
+  brain.json    ← metadata, for the plugin index
   .gitignore
-  .git/         ← 这个大脑自己的历史
+  .git/         ← the brain's own history
 ```
 
-## 它解决什么问题
+## The problem it solves
 
-智能体默认是没有连续性的。每开一个新会话，它就是一张白纸——你花二十条消息讲清楚的前提，下一个会话全部作废。
+An agent has no continuity by default. Open a new session and it is a blank
+sheet — the twenty messages you spent setting the ground up are gone.
 
-现有做法要么是"把记忆塞进上下文"（塞不下、还会被冲掉），要么是"让模型自己总结"（总结本身在漂移，而且模型既是运动员又是裁判）。
+The usual answers are both weak. "Put the memory in the context" does not fit
+(and gets flushed anyway). "Let the model summarize it" lets the summary drift,
+because the model is both the player and the judge.
 
-dsh-brain 换了个位置：**身份不该是模型推断出来的东西，它应该是一份文件。**
+`dsh-agent-brain` moves the thing to a different place: **identity is not
+something a model infers, it is a file.**
 
-- 文件由人写，模型改不了 → 规矩不会被模型的"优化"改写；
-- 文件在磁盘上，不是会话日志里 → 会话丢了、插件迁移了、换机器了，大脑还在；
-- 每个大脑自带 git → 改了什么、什么时候改的、为什么改，都查得到。
+- The file is written by a human, and the model cannot change it → a rule
+  cannot be quietly rewritten by the model's own "improvements";
+- The file is on disk, not in a session log → the brain survives a lost
+  session, a moved plugin, a new machine;
+- Every brain is its own git repository → what changed, when and why is all
+  still there.
 
-## 三个设计约束
+## Three design constraints
 
-**1. 大脑是文件，不是数据库里的字符串。**
-资产在 `~/.agents/brain/<id>/`，SQLite（`$DSH_HOME/storages/brain/brain.db`）只做索引：谁存在、谁绑给了哪个会话、发生过什么。拷贝一个目录就是拷贝一个大脑，连同它的历史。
+**1. A brain is a directory, not a string in a database.**
+The assets live in `~/.agents/brain/<id>/`. SQLite
+(`$DSH_HOME/storages/brain/brain.db`) is only an index: who exists, which
+session is bound to which brain, what happened. Copying one directory copies
+the brain — rules and history included.
 
-**2. 注入是强制的，且字节稳定。**
-会话一旦绑定大脑，`BRAIN.md` 在会话开始时读一次，冻结成 system prompt 的一个 section（`dsh-brain:identity`）。不是靠提示词"记得注入"，是宿主直接写进 prompt。因为整个会话期间这段文本不变，前缀字节一致，服务商的 KV 缓存不会每轮失效。
+**2. The injection is forced and byte-stable.**
+Once a session is bound, `BRAIN.md` is read once at session start and frozen
+into a system-prompt section (`dsh-agent-brain:identity`). It does not depend on
+the user remembering to paste anything: the host writes it into the prompt.
+Because the text does not change during the session, the prompt prefix stays
+byte-identical and the provider's KV cache survives the turn.
 
-**3. 模型不能改写自己的宪法。**
-`write` / `edit` / `apply_patch` 三个工具在触碰大脑目录时会被 guard 拦下，并返回一句人话：*大脑资产由人维护，请把修改建议交给用户*。拦截会进账本。
+**3. The model cannot rewrite its own constitution.**
+`write`, `edit` and `apply_patch` are refused when their target lands inside
+a brain directory, and the model gets a human-readable answer: *the brain
+assets are maintained by a human; hand the change over to the user.* Every
+refusal is written to the ledger.
 
-> 已知边界：当前 guard 不覆盖 `bash`。能跑 shell 的模型仍可绕道写文件。这个缺口靠收窄沙箱来关，不是靠假装 guard 覆盖了它。
+> Known limit: the guard does not cover `bash`. A model that can run shell
+> commands can still reach a brain directory through the shell. That gap is
+> closed by narrowing the sandbox, not by pretending the guard covers it.
 
-## 安装
+## Install
 
 ```bash
-# 在插件目录里
-npm install
-npm run build
+# from npm
+dsh plugin --profile web add dsh-agent-brain
 
-# 装进你的 profile
-dsh plugin --profile web add /home/watery/app/brain
+# or from a checkout
+dsh plugin --profile web add /path/to/dsh-agent-brain
 ```
 
-装完重启 `dsh web`。
+Restart `dsh web` afterwards.
 
-## 用法
+## Use it
 
-- **右栏「大脑」标签页**：新建大脑、编辑 `BRAIN.md`、看注入账本。
-- **输入栏下方那一行**：一枚小药丸，显示当前会话绑着哪个大脑，点它进面板（和用量读数同一行、同一视觉语言）。
-- **会话标题栏**：一个入口按钮，直达大脑管理。
+- **The "Brain" tab in the right sidebar**: create a brain, edit its
+  `BRAIN.md`, start a session with it, read the injection ledger.
+- **The pill under the composer**: shows which brain this session is bound
+  to; click it to open the manager. It sits in the same row as the usage
+  readout and speaks the same visual language.
+- **The session header button**: a shortcut straight into the manager.
 
-新建大脑后，面板里点「用此大脑新建会话」，新会话就带着它了。
+After creating a brain, press *Start a session with it* — the new session
+carries it.
 
-**换大脑要换会话。** 一个会话只能有一个大脑——中途换会让这一段对话同时有两个身份。面板里解除绑定后开新会话即可。
+**Switching brains means switching sessions.** A session has exactly one
+brain: two identities in one conversation is worse than none. Unbind in the
+panel, then start a new session.
 
-`BRAIN.md` 改完从**下一个**会话生效（当前会话注入的是冻结副本）。保存即一次 git commit。
+An edit to `BRAIN.md` takes effect in the **next** session — the current one
+injected a frozen copy. Saving the file is one git commit.
 
-## 目录
+## What it looks like on disk
 
-```text
-src/
-  host/         宿主半边：SQLite、资产目录、注入、guard、IPC
-  client/       浏览器半边：右栏面板、输入栏药丸、标题栏按钮
-  shared/       两边共用的协议与注入块格式
-lib/index.js    构建产物：宿主半边
-client/client.js 构建产物：浏览器半边
-```
+| Thing | Where |
+|---|---|
+| Brain assets | `~/.agents/brain/<id>/` (override: `DSH_AGENTS_HOME`) |
+| SQLite index | `$DSH_HOME/storages/brain/brain.db` (override: `DSH_HOME`) |
 
-宿主半边运行时只依赖 Node 内置模块（`node:sqlite`），没有任何 `@deepseek-ai/*` 的运行时 import——那些都是 type-only，编译时擦除。因为装到 profile 里的插件解析不到 `@deepseek-ai/*`。
-
-## 注入块长什么样
+## The injected block
 
 ```text
 <brain-identity>
-本会话绑定的大脑：测试大脑（brain id: 测试大脑-n7mz0a）。
-以下内容是该大脑的身份与规矩，是本会话的常驻指令。
-它由人维护；修改它需要新建会话才会生效。
+The brain bound to this session: writing assistant (brain id: writing-assistant-n7mz0a).
+The content below is the identity and the rules of this brain; it is a standing instruction for this session.
+It is maintained by a human; a change takes effect in the next session.
 --- BEGIN BRAIN ---
-# 测试大脑
+# writing assistant
 ...
 --- END BRAIN ---
 </brain-identity>
 ```
 
-没有时间戳、没有会话 id——两个会话的同名大脑注入出同样的前缀，缓存才活得下去。`interpolate: false`，所以大脑文件里写 `{{...}}` 不会炸。
+No timestamp, no session id — two sessions bound to the same brain produce
+the same prefix, which is what keeps the cache alive. `interpolate: false`,
+so `{{...}}` inside `BRAIN.md` is safe.
 
-## IPC 路由
+## Layout
 
-浏览器半边不碰数据库、不碰大脑目录，一切走 `/api/dsh-brain/*`：
-
-`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `client-log`
-
-统一信封：`{ ok: true, value }` 或 `{ ok: false, error: { code, message } }`。
-
-## 数据落在哪
-
-| 东西 | 位置 |
-|---|---|
-| 大脑资产 | `~/.agents/brain/<id>/`（可改：`DSH_AGENTS_HOME`） |
-| SQLite 库 | `$DSH_HOME/storages/brain/brain.db`（可改：`DSH_HOME` 或 `databasePath`） |
-
-## 开发
-
-```bash
-npm run typecheck
-npm run build
-npm run watch     # 宿主半边和浏览器半边都热重建
+```text
+src/
+  host/         the host half: SQLite, brain assets, injection, guard, IPC
+  client/       the browser half: the sidebar panel, the composer pill, the header button
+  shared/       the wire protocol and the injection block
+lib/index.js     build output: the host half
+client/client.js build output: the browser half
 ```
 
-改到 `client/client.js` 需要重建 Web 资源并刷新页面；改到 `lib/index.js` 需要重启 `dsh web`。
+The host half imports nothing but Node builtins (`node:sqlite`) at runtime.
+Every `@deepseek-ai/*` import is type-only and is erased at build time,
+because a plugin installed into a profile cannot resolve those packages.
 
-## 路线图
+## IPC surface
 
-- **M0（已完成）**：大脑目录 + git、SQLite 库、会话绑定、强制注入、写入 guard、注入账本、右栏面板、输入栏药丸。
-- **M1**：来源标记——让模型能说清"这条规矩来自哪个大脑"。
-- **M2**：入脑清单——从会话里提炼候选记忆，用户勾选后才入脑，每次入脑一次 git commit。
-- **M3**：巩固与定时任务——定时触发巩固提示词（提示词独立存放、可在插件里改）。
-- **M4**：评测——五组对照，把"这个大脑到底有没有用"变成可测的数字。
+The browser half never touches the database and never touches a brain
+directory. Everything goes through `/api/dsh-agent-brain/*`:
+
+`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` ·
+`bind-session` · `unbind-session` · `session-binding` · `audit` · `client-log`
+
+One envelope for all of them: `{ ok: true, value }` or
+`{ ok: false, error: { code, message } }`.
+
+## Development
+
+```bash
+npm install
+npm run typecheck
+npm run build
+npm test        # builds, then runs the test suite
+npm run watch   # rebuilds both halves on change
+```
+
+A change in `client/client.js` needs the web assets rebuilt and the page
+refreshed; a change in `lib/index.js` needs `dsh web` restarted.
+
+`npm run icon` re-renders the marketplace tile from `assets/logo.svg`;
+`npm run screenshot` re-renders the store screenshots from the real panel.
+
+## Documentation
+
+- [docs/DETAIL.md](docs/DETAIL.md) — the user-facing page (中文版: [docs/DETAIL.zh.md](docs/DETAIL.zh.md))
+- [docs/architecture.md](docs/architecture.md) — how the two halves fit together
+- [docs/publish.md](docs/publish.md) — the release runbook
+
+## Roadmap
+
+- **M0 (done)**: brain directory + git, SQLite index, session binding, forced
+  injection, write guard, injection ledger, sidebar panel, composer pill.
+- **M1**: source marking — let the model say which brain a rule came from.
+- **M2**: intake — distil candidate memories from a session; the user ticks
+  them before they enter the brain, and every intake is one git commit.
+- **M3**: consolidation and scheduled prompts — a nightly pass that hardens
+  the brain (the prompt lives in its own file, editable in the plugin).
+- **M4**: evaluation — five controlled comparisons, so "does this brain
+  actually help" becomes a number.
 
 ## License
 

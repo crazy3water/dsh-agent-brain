@@ -1,0 +1,140 @@
+# dsh-agent-brain
+
+给 DeepSeek Harness 装一颗**属于你的**大脑。
+
+一个「大脑」是一个目录，里面写着这个智能体的身份、规矩、偏好和禁忌。它在你自己的磁盘上，由你维护，由 git 记录历史，然后被**强制注入**进每一个绑定了它的会话的 system prompt。
+
+模型可以读它，但不能改它。
+
+```text
+~/.agents/brain/写作助手-n7mz0a/
+  BRAIN.md      ← 身份与规矩。被注入进每一条消息。
+  brain.json    ← 元数据，供插件索引
+  .gitignore
+  .git/         ← 这个大脑自己的历史
+```
+
+## 它解决什么问题
+
+智能体默认是没有连续性的。每开一个新会话，它就是一张白纸——你花二十条消息讲清楚的前提，下一个会话全部作废。
+
+现有做法要么是"把记忆塞进上下文"（塞不下、还会被冲掉），要么是"让模型自己总结"（总结本身在漂移，而且模型既是运动员又是裁判）。
+
+dsh-agent-brain 换了个位置：**身份不该是模型推断出来的东西，它应该是一份文件。**
+
+- 文件由人写，模型改不了 → 规矩不会被模型的"优化"改写；
+- 文件在磁盘上，不是会话日志里 → 会话丢了、插件迁移了、换机器了，大脑还在；
+- 每个大脑自带 git → 改了什么、什么时候改的、为什么改，都查得到。
+
+## 三个设计约束
+
+**1. 大脑是文件，不是数据库里的字符串。**
+资产在 `~/.agents/brain/<id>/`，SQLite（`$DSH_HOME/storages/brain/brain.db`）只做索引：谁存在、谁绑给了哪个会话、发生过什么。拷贝一个目录就是拷贝一个大脑，连同它的历史。
+
+**2. 注入是强制的，且字节稳定。**
+会话一旦绑定大脑，`BRAIN.md` 在会话开始时读一次，冻结成 system prompt 的一个 section（`dsh-agent-brain:identity`）。不是靠提示词"记得注入"，是宿主直接写进 prompt。因为整个会话期间这段文本不变，前缀字节一致，服务商的 KV 缓存不会每轮失效。
+
+**3. 模型不能改写自己的宪法。**
+`write` / `edit` / `apply_patch` 三个工具在触碰大脑目录时会被 guard 拦下，并返回一句人话：*大脑资产由人维护，请把修改建议交给用户。* 拦截会进账本。
+
+> 已知边界：当前 guard 不覆盖 `bash`。能跑 shell 的模型仍可绕道写文件。这个缺口靠收窄沙箱来关，不是靠假装 guard 覆盖了它。
+
+## 安装
+
+```bash
+# 从 npm
+dsh plugin --profile web add dsh-agent-brain
+
+# 或从本地检出
+dsh plugin --profile web add /path/to/dsh-agent-brain
+```
+
+装完重启 `dsh web`。
+
+## 用法
+
+- **右栏「大脑」标签页**：新建大脑、编辑 `BRAIN.md`、看注入账本。
+- **输入栏下方那一行**：一枚小药丸，显示当前会话绑着哪个大脑，点它进面板（和用量读数同一行、同一视觉语言）。
+- **会话标题栏**：一个入口按钮，直达大脑管理。
+
+新建大脑后，面板里点「用此大脑新建会话」，新会话就带着它了。
+
+**换大脑要换会话。** 一个会话只能有一个大脑——中途换会让这一段对话同时有两个身份。面板里解除绑定后开新会话即可。
+
+`BRAIN.md` 改完从**下一个**会话生效（当前会话注入的是冻结副本）。保存即一次 git commit。
+
+## 数据落在哪
+
+| 东西 | 位置 |
+|---|---|
+| 大脑资产 | `~/.agents/brain/<id>/`（可改：`DSH_AGENTS_HOME`） |
+| SQLite 库 | `$DSH_HOME/storages/brain/brain.db`（可改：`DSH_HOME` 或 `databasePath`） |
+
+## 注入块长什么样
+
+```text
+<brain-identity>
+The brain bound to this session: 写作助手 (brain id: 写作助手-n7mz0a).
+The content below is the identity and the rules of this brain; it is a standing instruction for this session.
+It is maintained by a human; a change takes effect in the next session.
+--- BEGIN BRAIN ---
+# 写作助手
+...
+--- END BRAIN ---
+</brain-identity>
+```
+
+没有时间戳、没有会话 id——两个会话的同名大脑注入出同样的前缀，缓存才活得下去。`interpolate: false`，所以大脑文件里写 `{{...}}` 不会炸。
+
+## 目录
+
+```text
+src/
+  host/         宿主半边：SQLite、资产目录、注入、guard、IPC
+  client/       浏览器半边：右栏面板、输入栏药丸、标题栏按钮
+  shared/       两边共用的协议与注入块格式
+lib/index.js    构建产物：宿主半边
+client/client.js 构建产物：浏览器半边
+```
+
+宿主半边运行时只依赖 Node 内置模块（`node:sqlite`），没有任何 `@deepseek-ai/*` 的运行时 import——那些都是 type-only，编译时擦除。因为装到 profile 里的插件解析不到 `@deepseek-ai/*`。
+
+## IPC 路由
+
+浏览器半边不碰数据库、不碰大脑目录，一切走 `/api/dsh-agent-brain/*`：
+
+`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `client-log`
+
+统一信封：`{ ok: true, value }` 或 `{ ok: false, error: { code, message } }`。
+
+## 开发
+
+```bash
+npm install
+npm run typecheck
+npm run build
+npm test        # 先构建，再跑测试
+npm run watch   # 宿主半边和浏览器半边都热重建
+```
+
+改到 `client/client.js` 需要重建 Web 资源并刷新页面；改到 `lib/index.js` 需要重启 `dsh web`。
+
+`npm run icon` 从 `assets/logo.svg` 重新渲染市场图标；`npm run screenshot` 用真实面板重新渲染商店截图。
+
+## 文档
+
+- [docs/DETAIL.zh.md](docs/DETAIL.zh.md) — 面向用户的一页说明（English: [docs/DETAIL.md](docs/DETAIL.md)）
+- [docs/architecture.md](docs/architecture.md) — 两半怎么拼起来的
+- [docs/publish.md](docs/publish.md) — 发版手册
+
+## 路线图
+
+- **M0（已完成）**：大脑目录 + git、SQLite 库、会话绑定、强制注入、写入 guard、注入账本、右栏面板、输入栏药丸。
+- **M1**：来源标记——让模型能说清"这条规矩来自哪个大脑"。
+- **M2**：入脑清单——从会话里提炼候选记忆，用户勾选后才入脑，每次入脑一次 git commit。
+- **M3**：巩固与定时任务——定时触发巩固提示词（提示词独立存放、可在插件里改）。
+- **M4**：评测——五组对照，把"这个大脑到底有没有用"变成可测的数字。
+
+## License
+
+MIT

@@ -1,0 +1,96 @@
+# Agent Brain
+
+**A brain you own.** The identity of an agent lives in a file on your disk, is
+injected into the system prompt of every session bound to it, and cannot be
+rewritten by the model.
+
+![Agent Brain icon](../assets/icon-180.png)
+
+## What it does
+
+| | |
+|---|---|
+| **A brain is a directory** | Each brain is `~/.agents/brain/<id>/` — a `BRAIN.md` you write, a `brain.json` with the metadata, a `.gitignore`, and its own git history. Copying the directory copies the brain. |
+| **The injection is forced** | A session bound to a brain carries that brain's `BRAIN.md` as a system-prompt section from its first turn on. It does not depend on a prompt asking for it. |
+| **Frozen per session** | The file is read once at session start. Edits take effect in the next session, never in the middle of a running one. |
+| **Every save is a commit** | Saving `BRAIN.md` writes the file and records a git commit, so what changed and when stays readable. |
+| **The model cannot rewrite it** | `write`, `edit` and `apply_patch` are refused when they target a brain directory, and the refusal is written to the ledger. |
+| **One brain per session** | A session keeps the identity it started with. Unbind in the panel, then start a new session. |
+| **A ledger you can read** | Creations, edits, bindings, injections and blocked writes are all ledger entries, listed in the panel. |
+
+## How to use it
+
+1. Open the right sidebar and switch to the **大脑** (Brain) tab.
+2. Press **新建大脑** (New brain), give it a name and a one-line description.
+   The plugin creates the directory, writes a template `BRAIN.md` and makes the
+   first git commit.
+3. Edit `BRAIN.md` in the panel — identity, rules, preferences, taboos — and
+   press **保存** (Save).
+4. Press **用此大脑新建会话** (Start a session with this brain).
+5. From the next turn on, the session carries that brain. The pill under the
+   composer shows which brain the current session is bound to; the button in
+   the session header opens the manager.
+
+![The brain manager panel](../assets/screenshot-library.png)
+
+`BRAIN.md` is edited in place, in the same panel:
+
+![The BRAIN.md editor](../assets/screenshot-editor.png)
+
+What the bound session actually receives is the identity block, added to the
+system prompt:
+
+![The injected identity block](../assets/screenshot-injection.png)
+
+## The injected block
+
+```
+<brain-identity>
+本会话绑定的大脑：{name}（brain id: {id}）。
+以下内容是该大脑的身份与规矩，是本会话的常驻指令。
+它由人维护；修改它需要新建会话才会生效。
+--- BEGIN BRAIN ---
+{BRAIN.md contents}
+--- END BRAIN ---
+</brain-identity>
+```
+
+There is no timestamp and no session id in it, so two sessions bound to the
+same brain produce byte-identical prefixes and the provider's prompt cache
+survives. `interpolate: false`, so `{{...}}` inside `BRAIN.md` is safe.
+
+## Where your data lives
+
+| Thing | Where |
+|---|---|
+| Brain assets | `~/.agents/brain/<id>/` — override with `DSH_AGENTS_HOME` |
+| SQLite library | `$DSH_HOME/storages/brain/brain.db` — override with `DSH_HOME` or a `databasePath` option |
+
+The SQLite file is only an index: who exists, which session is bound to which
+brain, what happened. The brain itself is the directory, so the assets survive
+a lost session, a moved profile or a new machine.
+
+## Limits worth knowing
+
+- **The guard does not cover `bash`.** A model with shell access can still
+  reach a brain directory through the shell. That gap is closed by narrowing
+  the sandbox, not by pretending the guard covers it.
+- **The injection is frozen.** An edit to `BRAIN.md` made during a session
+  only reaches the next session.
+- **A session has one brain.** Switching brains mid-session would give the
+  conversation two identities, so the binding is changed by starting a new
+  session.
+- **`BRAIN.md` has a size ceiling.** An oversized file is refused on save
+  rather than silently shortened — a brain you did not write is not a brain.
+- **The ledger is an index of decisions, not a transcript.** It records what
+  was injected, edited, bound or blocked; it does not keep the conversation.
+
+## Read more
+
+- [README.md](../README.md) — installation, the UI and the full behaviour list.
+- [architecture.md](architecture.md) — how the host and browser halves talk, and
+  why the injected prefix stays byte-identical.
+
+## License
+
+MIT.
