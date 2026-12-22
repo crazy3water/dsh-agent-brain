@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A hippocampus** — a brain now has a memory layer beside its identity: a
+  directory of memory cards, an index that the prompt carries, and two tools
+  the model can call.
+- **`propose_memory`** — the model can *propose* a memory: a decision, a
+  preference, a lesson. The proposal waits in `proposals/` until a human
+  approves it in the panel; only then does it become a memory in `memory/`.
+  The model can never write a memory itself.
+- **`recall_memory`** — the model fetches a memory by id, or searches for one
+  by word. A memory that is fetched goes hot, so it survives the next
+  forgetting pass.
+- **An approval queue in the panel** — every proposal is shown with its body,
+  the words it will be found by, how to check it, why it is worth keeping and
+  the session it came from. Discarding keeps the proposal and your reason.
+- **A source the model cannot forge** — the session, the message range and the
+  timestamp of a memory are written by the host from the session's own event
+  stream. The model does not get to cite itself.
+- **A derived index** — `INDEX.md` lists one line per memory, hottest first.
+  It is rebuilt from the cards whenever they change; the prompt never reads
+  the file, so a hand-edited index cannot lie to the model.
 - **Two channels instead of one** — the brain is now injected both as the
   system-prompt section `dsh-agent-brain:identity` and as a *required* runtime
   context `dsh-agent-brain:brain`. A persona preset marked `complete`
@@ -23,6 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plugin watches the session's own events instead and writes `inject.takeover`,
   `inject.lost` and `inject.restored` to the ledger — once per transition, not
   once per turn.
+
+### Changed
+
+- **The ledger grew four kinds** — `memory.proposed`, `memory.approved`,
+  `memory.rejected` and `memory.recalled` join the injection entries.
+- **Session coordinates are tracked by the plugin** — `session.snapshotEvents()`
+  is deprecated in current DSH, so the plugin subscribes to `session/event` and
+  keeps the sequence number of the last user message itself.
 
 ## [0.1.0] — 2026-12-21
 

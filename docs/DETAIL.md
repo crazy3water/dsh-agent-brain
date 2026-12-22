@@ -19,6 +19,9 @@ rewritten by the model.
 | **The model cannot rewrite it** | `write`, `edit` and `apply_patch` are refused when they target a brain directory, and the refusal is written to the ledger. |
 | **One brain per session** | A session keeps the identity it started with. Unbind in the panel, then start a new session. |
 | **A ledger you can read** | Creations, edits, bindings, injections and blocked writes are all ledger entries, listed in the panel. |
+| **Memories are proposals first** | The model may propose a memory with `propose_memory`; it can never write one. A human approves it in the panel, and only then does it become a memory. |
+| **Every memory says where it came from** | Session, message range and timestamp are written by the host — the model is not allowed to cite itself. |
+| **The prompt carries the index, not the bodies** | One line per memory, hottest first. The model fetches what it needs with `recall_memory`; a memory that gets used goes hot. |
 
 ## How to use it
 
@@ -61,6 +64,28 @@ There is no timestamp and no session id in it, so two sessions bound to the
 same brain produce byte-identical prefixes and the provider's prompt cache
 survives. `interpolate: false`, so `{{...}}` inside `BRAIN.md` is safe.
 
+## Memories
+
+A brain is not only rules; it is also what it has learned. Inside the brain
+directory:
+
+```text
+INDEX.md      the index of the memories — rebuilt automatically, never by hand
+memory/       the memories a human approved
+proposals/    the memories the model proposed, waiting for a decision
+```
+
+When the model believes something is worth keeping — a decision that was
+made, a preference the user stated, a lesson learned the hard way — it calls
+`propose_memory`. The proposal is written to `proposals/` and waits. The panel
+shows it with everything needed to rule on it: what it says, how to check it,
+why it is worth keeping, and the session it came from. Approving moves it to
+`memory/`; discarding keeps it in `proposals/` with your reason attached.
+
+The prompt carries the **index** — one line per memory, the hottest first —
+and `recall_memory` fetches the body. Nothing is fetched that the model did
+not ask for, and every fetch is recorded.
+
 ## Where your data lives
 
 | Thing | Where |
@@ -84,8 +109,11 @@ a lost session, a moved profile or a new machine.
   session.
 - **`BRAIN.md` has a size ceiling.** An oversized file is refused on save
   rather than silently shortened — a brain you did not write is not a brain.
+- **A memory needs two aliases.** One way to ask for a memory is not a way to
+  find it, so a proposal without two different asking words is refused.
 - **The ledger is an index of decisions, not a transcript.** It records what
-  was injected, edited, bound or blocked; it does not keep the conversation.
+  was injected, edited, bound, proposed, approved or blocked; it does not keep
+  the conversation.
 
 ## Read more
 

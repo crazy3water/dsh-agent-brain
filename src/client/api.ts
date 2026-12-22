@@ -10,6 +10,7 @@ import type {
   WireBinding,
   WireBrain,
   WireBrainDetail,
+  WireCard,
   WireEnvelope,
 } from '../shared/protocol'
 
@@ -130,4 +131,38 @@ export async function reportClientError(
   level: 'info' | 'warn' = 'warn',
 ): Promise<void> {
   await post('client-log', { where, detail, level })
+}
+
+/** The proposals of one brain that are waiting for a human. */
+export async function listProposals(brainId: string): Promise<WireCard[]> {
+  const value = await post<{ proposals: WireCard[] }>('list-proposals', { brainId })
+  return value.proposals
+}
+
+/** The approved memories of one brain. */
+export async function listCards(brainId: string): Promise<WireCard[]> {
+  const value = await post<{ cards: WireCard[] }>('list-cards', { brainId })
+  return value.cards
+}
+
+/** Approve a proposal: it becomes a memory. */
+export async function approveProposal(brainId: string, id: string): Promise<WireCard> {
+  const value = await post<{ card: WireCard }>('approve-proposal', { brainId, id })
+  return value.card
+}
+
+/** Reject a proposal, with the reason attached. */
+export async function rejectProposal(
+  brainId: string,
+  id: string,
+  reason: string,
+): Promise<WireCard> {
+  const value = await post<{ card: WireCard }>('reject-proposal', { brainId, id, reason })
+  return value.card
+}
+
+/** The projection of one brain: the lines the model sees. */
+export async function projection(brainId: string): Promise<string> {
+  const value = await post<{ text: string }>('projection', { brainId })
+  return value.text
 }

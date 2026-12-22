@@ -19,8 +19,9 @@ import type { Context } from '@deepseek-ai/cordis'
 // Loads the `ctx.tools` declaration of the tools service.
 import type { ToolGuard } from '@deepseek-ai/dsh-tools'
 import { isAbsolute, resolve } from 'node:path'
-import { BRAIN_FILE_NAME, brainMarker, buildInjectionBlock } from '../shared/protocol'
+import { BRAIN_FILE_NAME, brainMarker, buildIndexBlock, buildInjectionBlock } from '../shared/protocol'
 import { readBrainFile } from './brains'
+import { projectionLines } from './cards'
 import type { BrainStore } from './store'
 import { BRAIN_CONTEXT_NAME, installChannelWatcher } from './takeover'
 import type { ChannelWatcher } from './takeover'
@@ -73,7 +74,12 @@ export function installBrainInjection(
     return undefined
   }
 
-  const text = buildInjectionBlock({ id: brain.id, name: brain.name }, content)
+  const identity = buildInjectionBlock({ id: brain.id, name: brain.name }, content)
+  // The memory index is the second half of the standing layer: the rules the
+  // brain follows, and the list of what it already knows. The index is a
+  // clue list, not the memories; the memories are fetched one at a time.
+  const index = buildIndexBlock(projectionLines(brain.root).join('\n'))
+  const text = index ? `${identity}\n${index}` : identity
   const bytes = Buffer.byteLength(text, 'utf8')
   const marker = brainMarker(brain.id)
 

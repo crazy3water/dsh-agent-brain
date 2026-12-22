@@ -12,6 +12,7 @@ import type {
   WireBinding,
   WireBrain,
   WireBrainDetail,
+  WireCard,
 } from '../shared/protocol'
 import {
   BrainAssetError,
@@ -24,6 +25,18 @@ import {
   readBrainFile,
   writeBrainFile,
 } from './brains'
+import {
+  approveProposal as approveCard,
+  buildIndex,
+  commitBrain,
+  listCards,
+  readCard,
+  recallCard,
+  rejectProposal as rejectCard,
+  writeCard,
+} from './cards'
+import { type CardSource, type MemoryCard, type ProposalInput, makeCardId } from './card'
+import { CardError } from './card-error'
 import { brainsRoot } from './paths'
 import type { BrainStore } from './store'
 
@@ -192,6 +205,114 @@ export class BrainLibrary {
     }))
   }
 
+  /**
+   * Record a proposal the model made.
+   *
+   * A proposal is not a memory: it waits in `proposals/` until a human rules
+   * on it. The card id is the host's, so two proposals can never collide, and
+   * the source is the host's too — the model never writes it.
+   */
+  addProposal(brainId: string, input: ProposalInput, source: CardSource): WireCard {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
+    const id = this.uniqueCardId(brain.root, makeCardId(input.title))
+    const card: MemoryCard = {
+      id,
+      type: input.type,
+      title: input.title,
+      aliases: input.aliases,
+      source,
+      verification: input.verification,
+      rationale: input.rationale,
+      state: 'warm',
+      lastRecalledAt: '',
+      body: input.body,
+    }
+    writeCard(brain.root, 'proposal', card)
+    commitBrain(brain.root, `memory: propose ${id}`, 'model')
+    this.store.appendAudit({
+      kind: 'memory.proposed',
+      brainId,
+      actor: 'model',
+      detail: JSON.stringify({ id, title: card.title, type: card.type }),
+    })
+    return toWireCard(card)
+  }
+
+  /** The proposals of a brain that are waiting for a decision. */
+  listProposals(brainId: string): WireCard[] {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) return []
+    return listCards(brain.root, 'proposal').map(toWireCard)
+  }
+
+  /** The approved memories of a brain. */
+  listMemories(brainId: string): WireCard[] {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) return []
+    return listCards(brain.root, 'memory').map(toWireCard)
+  }
+
+  /**
+   * Record that a memory was used.
+   *
+   * The heat of a memory is the only ranking the brain has: what was used
+   * stays, what was never used goes.
+   */
+  touchMemory(brainId: string, id: string): WireCard {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
+    const card = recallCard(brain.root, id, new Date().toISOString(), { author: 'model' })
+    this.store.appendAudit({
+      kind: 'memory.recalled',
+      brainId,
+      actor: 'model',
+      detail: JSON.stringify({ id, title: card.title }),
+    })
+    return toWireCard(card)
+  }
+
+  /**
+   * Approve a proposal: it becomes a memory.
+   *
+   * The decision is recorded twice — once in the brain's git history and once
+   * in the ledger — because the two answer different questions: the history
+   * says what the brain became, the ledger says when it happened.
+   */
+  approveProposal(brainId: string, id: string): WireCard {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
+    const card = approveCard(brain.root, id, { author: 'human' })
+    this.store.appendAudit({
+      kind: 'memory.approved',
+      brainId,
+      actor: 'user',
+      detail: JSON.stringify({ id, title: card.title }),
+    })
+    return toWireCard(card)
+  }
+
+  /** Reject a proposal: it stays as history, with the reason attached. */
+  rejectProposal(brainId: string, id: string, reason: string): WireCard {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
+    const card = rejectCard(brain.root, id, reason, { author: 'human' })
+    this.store.appendAudit({
+      kind: 'memory.rejected',
+      brainId,
+      actor: 'user',
+      detail: JSON.stringify({ id, title: card.title, reason }),
+    })
+    return toWireCard(card)
+  }
+
+  /** The projection of a brain: the short list of clues the model sees. */
+  projection(brainId: string): string {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) return ''
+    return buildIndex(brain.root)
+  }
+
   /** Library counters. */
   stats(): { brains: number; bindings: number; audit: number } {
     return this.store.stats()
@@ -215,6 +336,34 @@ export class BrainLibrary {
       updatedAt: brain.updatedAt,
       git: isGitRepository(brain.root),
     }
+  }
+
+  /** A card id that is not taken yet. */
+  private uniqueCardId(root: string, base: string): string {
+    if (!readCard(root, 'proposal', base) && !readCard(root, 'memory', base)) return base
+    for (let suffix = 2; suffix < 100; suffix += 1) {
+      const candidate = `${base}-${suffix}`
+      if (!readCard(root, 'proposal', candidate) && !readCard(root, 'memory', candidate)) {
+        return candidate
+      }
+    }
+    return `${base}-${Date.now().toString(36)}`
+  }
+}
+
+/** Turn a card into the shape the client sees. */
+function toWireCard(card: MemoryCard): WireCard {
+  return {
+    id: card.id,
+    type: card.type,
+    title: card.title,
+    aliases: card.aliases,
+    source: { ...card.source, messages: [...card.source.messages] },
+    verification: card.verification,
+    rationale: card.rationale,
+    state: card.state,
+    lastRecalledAt: card.lastRecalledAt,
+    body: card.body,
   }
 }
 

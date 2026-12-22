@@ -9,6 +9,9 @@ The model can read it. The model cannot rewrite it.
 ```text
 ~/.agents/brain/writing-assistant-n7mz0a/
   BRAIN.md      ← identity and rules. Injected into every turn.
+  INDEX.md      ← the index of what this brain remembers. Rebuilt automatically.
+  memory/       ← the memories a human approved
+  proposals/    ← the memories the model proposed, waiting for a decision
   brain.json    ← metadata, for the plugin index
   .gitignore
   .git/         ← the brain's own history
@@ -33,7 +36,7 @@ something a model infers, it is a file.**
 - Every brain is its own git repository → what changed, when and why is all
   still there.
 
-## Three design constraints
+## Four design constraints
 
 **1. A brain is a directory, not a string in a database.**
 The assets live in `~/.agents/brain/<id>/`. SQLite
@@ -60,6 +63,13 @@ ledger the moment the brain stops arriving. See
 a brain directory, and the model gets a human-readable answer: *the brain
 assets are maintained by a human; hand the change over to the user.* Every
 refusal is written to the ledger.
+
+**4. A memory is a proposal until a human says otherwise.**
+The model may *propose* a memory with `propose_memory`; it may never write
+one. The proposal waits in `proposals/` until you approve it in the panel, and
+only then does it become a memory in `memory/`. The model cannot cite itself
+either: the source of every memory — session, message range, timestamp — is
+written by the host, from the session's own coordinates.
 
 > Known limit: the guard does not cover `bash`. A model that can run shell
 > commands can still reach a brain directory through the shell. That gap is
@@ -99,7 +109,8 @@ Restart `dsh web` afterwards.
 ## Use it
 
 - **The "Brain" tab in the right sidebar**: create a brain, edit its
-  `BRAIN.md`, start a session with it, read the injection ledger.
+  `BRAIN.md`, start a session with it, rule on the memories the model
+  proposed, read the injection ledger.
 - **The pill under the composer**: shows which brain this session is bound
   to; click it to open the manager. It sits in the same row as the usage
   readout and speaks the same visual language.
@@ -114,6 +125,17 @@ panel, then start a new session.
 
 An edit to `BRAIN.md` takes effect in the **next** session — the current one
 injected a frozen copy. Saving the file is one git commit.
+
+### What the model can and cannot do with a memory
+
+| The model | The human |
+|---|---|
+| `propose_memory` — writes a proposal | approves or discards it, with a reason |
+| `recall_memory` — fetches a memory by id or word | sees which memories exist and where they came from |
+
+The prompt carries the **index** of the memories — one line each, the hottest
+first — and the model fetches the body it needs with `recall_memory`. A
+memory that is used goes hot, so it survives the next forgetting pass.
 
 ## What it looks like on disk
 
@@ -144,7 +166,7 @@ so `{{...}}` inside `BRAIN.md` is safe.
 
 ```text
 src/
-  host/         the host half: SQLite, brain assets, injection, guard, IPC
+  host/         the host half: SQLite, brain assets, injection, guard, memory cards, IPC
   client/       the browser half: the sidebar panel, the composer pill, the header button
   shared/       the wire protocol and the injection block
 lib/index.js     build output: the host half
@@ -161,7 +183,9 @@ The browser half never touches the database and never touches a brain
 directory. Everything goes through `/api/dsh-agent-brain/*`:
 
 `state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` ·
-`bind-session` · `unbind-session` · `session-binding` · `audit` · `client-log`
+`bind-session` · `unbind-session` · `session-binding` · `audit` ·
+`list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` ·
+`projection` · `client-log`
 
 One envelope for all of them: `{ ok: true, value }` or
 `{ ok: false, error: { code, message } }`.
@@ -194,8 +218,9 @@ refreshed; a change in `lib/index.js` needs `dsh web` restarted.
   injection, write guard, injection ledger, sidebar panel, composer pill.
 - **M1 (done)**: two-channel injection (a prompt section and a required runtime
   context), a source watermark, and a watcher that reports a takeover.
-- **M2**: hippocampus — memory cards, a `propose_memory` tool, an approval
-  queue and a provenance view.
+- **M2 (done)**: hippocampus — memory cards on disk, a `propose_memory` tool, a
+  human approval queue, a `recall_memory` tool, and a provenance rule the
+  model cannot forge.
 - **M3**: dreaming — a compaction trigger, a nightly trigger and an isolated
   worktree, so consolidation never touches the live session.
 - **M4**: activation — when the model should go looking, and what a projection

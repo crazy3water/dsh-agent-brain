@@ -13,12 +13,15 @@
  * such import is a type-only import that the bundler erases.
  */
 import type { Context } from '@deepseek-ai/cordis'
-// Loads the `agent/created` and `agent/disposed` event declarations.
+// Loads the `agent/created`, `agent/disposed` and `session/event` declarations.
 import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-session'
+import { SessionCoordinates } from './coordinates'
 import { openDatabase } from './db'
 import { registerIpcRoutes } from './ipc'
 import { installBrainInjection, registerBrainGuard } from './inject'
 import { BrainLibrary } from './library'
+import { registerMemoryTools } from './memory-tools'
 import { databasePath, resolveAgentsHome } from './paths'
 import { BrainStore } from './store'
 
@@ -114,6 +117,14 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
   const installed = new Map<string, () => void>()
 
   /**
+   * Where in each conversation a memory came from.
+   *
+   * The host watches the session log and keeps the numbers; the model is
+   * never asked to cite itself.
+   */
+  const coordinates = new SessionCoordinates()
+
+  /**
    * Install the brain of a session on its agent, if it has one.
    */
   const installFor = (agent: AgentLike): void => {
@@ -146,9 +157,22 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
     try {
       registerIpcRoutes(ctx, library, { onSessionBound: installForSession })
       const disposeGuard = registerBrainGuard(ctx, store)
+      const disposeTools = registerMemoryTools(ctx, library, coordinates)
 
       ctx.on('agent/created', (payload) => {
         installFor(payload.agent as unknown as AgentLike)
+        return undefined
+      })
+
+      // The session log is the only place where "which message was that?"
+      // has an answer, so the host keeps the coordinates itself.
+      ctx.on('session/event', (session, event) => {
+        try {
+          coordinates.observe(session.id, event)
+        } catch {
+          // A coordinate that cannot be read costs the memory its source,
+          // not the session.
+        }
         return undefined
       })
 
@@ -175,6 +199,7 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
           }
         }
         installed.clear()
+        disposeTools()
         disposeGuard()
       }
     } catch (error) {
@@ -208,11 +233,49 @@ export {
 } from './brains'
 export { databasePath, brainsRoot, resolveAgentsHome, resolveDshHome } from './paths'
 export {
+  CARD_STATES,
+  CARD_TYPES,
+  cardSummary,
+  makeCardId,
+  parseCard,
+  serializeCard,
+  validateProposal,
+  validateSource,
+} from './card'
+export type { CardSource, CardState, CardType, MemoryCard, ProposalInput } from './card'
+export { CardError } from './card-error'
+export {
+  INDEX_FILE,
+  MEMORY_DIR,
+  PROPOSALS_DIR,
+  approveProposal,
+  buildIndex,
+  cardPath,
+  commitBrain,
+  indexPath,
+  listCards,
+  memoryDir,
+  projectionLines,
+  proposalsDir,
+  readCard,
+  recallCard,
+  rejectProposal,
+  removeCard,
+  setCardState,
+  writeCard,
+} from './cards'
+export type { CardKind } from './cards'
+export { registerMemoryTools } from './memory-tools'
+export { SessionCoordinates } from './coordinates'
+export type { Coordinates } from './coordinates'
+export {
   API_BASE,
   BRAIN_FILE_MAX_BYTES,
   BRAIN_FILE_NAME,
+  BRAIN_INDEX_MAX_BYTES,
   META_FILE_NAME,
   brainMarker,
+  buildIndexBlock,
   buildInjectionBlock,
 } from '../shared/protocol'
 export type {
@@ -220,4 +283,5 @@ export type {
   WireBinding,
   WireBrain,
   WireBrainDetail,
+  WireCard,
 } from '../shared/protocol'

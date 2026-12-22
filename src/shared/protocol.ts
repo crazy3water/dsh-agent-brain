@@ -64,6 +64,26 @@ export interface WireAuditEntry {
   createdAt: number
 }
 
+/** One memory card as the client sees it. */
+export interface WireCard {
+  id: string
+  /** `decision`, `preference` or `lesson`. */
+  type: string
+  title: string
+  aliases: string[]
+  /** Where the memory came from: the session, the messages, the moment. */
+  source: { session: string; messages: number[]; at: string }
+  /** How to check that the memory is still true. */
+  verification: string
+  /** Why the model thought it was worth keeping. */
+  rationale: string
+  /** `hot`, `warm` or `cold`. */
+  state: string
+  lastRecalledAt: string
+  /** The memory itself. */
+  body: string
+}
+
 /** Uniform envelope used by every route. */
 export interface WireEnvelope<T> {
   ok: boolean
@@ -105,4 +125,48 @@ export function buildInjectionBlock(
     '--- END BRAIN ---',
     '</brain-identity>',
   ].join('\n')
+}
+
+/** How many bytes of memory index the prompt may carry. */
+export const BRAIN_INDEX_MAX_BYTES = 2000
+
+/**
+ * The block that lists the memories this brain already holds.
+ *
+ * The index is the model's only clue that a memory exists; the memory itself
+ * is fetched on demand. It therefore stays short: when the list does not fit
+ * the budget it is cut at a line boundary and the model is told how many
+ * entries are missing, rather than being handed a truncated list that looks
+ * complete.
+ */
+export function buildIndexBlock(index: string, maxBytes = BRAIN_INDEX_MAX_BYTES): string {
+  const lines = index.split('\n').filter((line) => line.trim().length > 0)
+  if (lines.length === 0) return ''
+
+  const header = [
+    '<brain-index>',
+    'The memories this brain already holds, one line each. This list is a clue, not the memory:',
+    'fetch the one you need with `recall_memory` before you rely on it, and never quote a line as if it were the memory.',
+  ]
+  const footer = '</brain-index>'
+
+  const kept: string[] = []
+  let used = header.join('\n').length + footer.length + 1
+  let dropped = 0
+  for (const line of lines) {
+    const cost = line.length + 1
+    if (used + cost > maxBytes) {
+      dropped += 1
+      continue
+    }
+    kept.push(line)
+    used += cost
+  }
+  if (kept.length === 0) return ''
+
+  const body = kept.slice()
+  if (dropped > 0) {
+    body.push(`- … ${dropped} more memor${dropped === 1 ? 'y is' : 'ies are'} not shown here.`)
+  }
+  return [...header, ...body, footer].join('\n')
 }

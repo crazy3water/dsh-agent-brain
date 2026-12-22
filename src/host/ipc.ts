@@ -10,6 +10,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection'
 import { API_BASE } from '../shared/protocol'
 import { BrainAssetError } from './brains'
+import { CardError } from './card-error'
 import type { BrainLibrary } from './library'
 
 /** A route handler that receives the decoded JSON body. */
@@ -58,6 +59,12 @@ function errorEnvelope(error: unknown): Response {
     return jsonResponse(
       { ok: false, error: { code: error.code, message: error.message } },
       status,
+    )
+  }
+  if (error instanceof CardError) {
+    return jsonResponse(
+      { ok: false, error: { code: error.code, message: error.message } },
+      400,
     )
   }
   const message = error instanceof Error ? error.message : String(error)
@@ -216,5 +223,43 @@ export function registerIpcRoutes(
     if (level === 'info') ctx.logger?.info?.(`dsh-agent-brain: ${where}: %s`, detail)
     else ctx.logger?.warn?.(`dsh-agent-brain: ${where}: %s`, detail)
     return { logged: true }
+  })
+
+  /* ------------------------------------------------------------------ *
+   * The approval queue: proposals waiting for a human, and the memories
+   * that came out of them.
+   * ------------------------------------------------------------------ */
+
+  registerRoute(ctx, 'list-proposals', 'list-proposals', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const brainId = requireString(input.brainId, 'brainId')
+    return { proposals: library.listProposals(brainId) }
+  })
+
+  registerRoute(ctx, 'list-cards', 'list-cards', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const brainId = requireString(input.brainId, 'brainId')
+    return { cards: library.listMemories(brainId) }
+  })
+
+  registerRoute(ctx, 'approve-proposal', 'approve-proposal', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const brainId = requireString(input.brainId, 'brainId')
+    const id = requireString(input.id, 'id')
+    return { card: library.approveProposal(brainId, id) }
+  })
+
+  registerRoute(ctx, 'reject-proposal', 'reject-proposal', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const brainId = requireString(input.brainId, 'brainId')
+    const id = requireString(input.id, 'id')
+    const reason = requireString(input.reason, 'reason')
+    return { card: library.rejectProposal(brainId, id, reason) }
+  })
+
+  registerRoute(ctx, 'projection', 'projection', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const brainId = requireString(input.brainId, 'brainId')
+    return { text: library.projection(brainId) }
   })
 }

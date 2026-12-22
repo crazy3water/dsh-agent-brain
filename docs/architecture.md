@@ -5,10 +5,11 @@ the bytes end up, how a session acquires an identity, and why the injected
 prefix stays byte-identical. For installation and daily use, see the
 [README](../README.md).
 
-> This document describes what the plugin does **today** — the cortex: one
-> identity file, one binding, one forced injection, one guard. The target
-> shape (hippocampus, approval queue, dreaming) is specified in
-> [design.md](design.md).
+> This document describes what the plugin does **today**: the cortex (one
+> identity file, one binding, one forced injection, one guard) and the
+> hippocampus (proposals, a human approval queue, memories on disk, and two
+> tools that let the model recall and propose). The target shape that is still
+> missing — dreaming, activation — is specified in [design.md](design.md).
 
 ## Contents
 
@@ -18,6 +19,8 @@ prefix stays byte-identical. For installation and daily use, see the
 - [The injection lifecycle](#the-injection-lifecycle)
 - [Byte stability](#byte-stability)
 - [The guard](#the-guard)
+- [The memory layer](#the-memory-layer)
+- [The model-facing tools](#the-model-facing-tools)
 - [The IPC surface](#the-ipc-surface)
 - [Module map](#module-map)
 - [Zero runtime dependencies](#zero-runtime-dependencies)
@@ -60,6 +63,9 @@ runs in Node next to the agent, the **browser half** runs in the Web GUI.
                                      │
   model ── write / edit / apply_patch ─┴─▶ refused ──▶ audit: guard.block
 
+  model ── propose_memory ──▶ proposals/<id>.md ──▶ audit: memory.proposed
+  model ── recall_memory  ──▶ memory/<id>.md ─────▶ audit: memory.recalled (hot)
+
   model ── turn ──▶ system prompt ◀── section "dsh-agent-brain:identity" (frozen at session start)
 ```
 
@@ -82,7 +88,7 @@ The browser half contributes three things to the GUI:
 
 | Contribution | Slot | What it is |
 | --- | --- | --- |
-| The manager | right sidebar tab | create a brain, edit `BRAIN.md`, start a session with it, read the ledger |
+| The manager | right sidebar tab | create a brain, edit `BRAIN.md`, start a session with it, rule on proposed memories, read the ledger |
 | The pill | composer dock | the brain the current session is bound to, next to the harness' own usage pills |
 | The button | session header utilities | the shortest way from a conversation to its manager |
 
@@ -96,6 +102,9 @@ Two places, one owner each.
 ```
 ~/.agents/brain/<brain-id>/
 ├── BRAIN.md     the identity, the rules, the preferences, the taboos
+├── INDEX.md     the projection of the memories — rebuilt, never written by hand
+├── memory/      the approved cards, one file per memory
+├── proposals/   the cards the model proposed and the user has not ruled on
 ├── brain.json   the metadata the library indexes
 ├── .gitignore   render products stay out of the history
 └── .git/        the brain's own history
@@ -104,6 +113,9 @@ Two places, one owner each.
 | Thing | Owner | Path |
 | --- | --- | --- |
 | Identity and rules | the human | `~/.agents/brain/<id>/BRAIN.md` |
+| Memories | the human (approved) | `~/.agents/brain/<id>/memory/<card-id>.md` |
+| Proposals | the model (undecided) | `~/.agents/brain/<id>/proposals/<card-id>.md` |
+| Index of memories | the plugin (derived) | `~/.agents/brain/<id>/INDEX.md` |
 | Metadata | the plugin | `~/.agents/brain/<id>/brain.json` |
 | History | git | `~/.agents/brain/<id>/.git/` |
 | Index of brains, bindings, audit | SQLite | `$DSH_HOME/storages/brain/brain.db` |
@@ -164,6 +176,10 @@ Every decision the plugin makes on the user's behalf is a row in `audit`:
 | `session.unbound` | `user` | the binding was removed |
 | `inject` | `system` | a brain was frozen into a session's system prompt |
 | `guard.block` | `model` | the model tried to write inside a brain directory |
+| `memory.proposed` | `model` | the model proposed a memory; it waits for a human |
+| `memory.approved` | `user` | a proposal became a memory |
+| `memory.rejected` | `user` | a proposal was discarded; the reason is kept with it |
+| `memory.recalled` | `model` | a memory was fetched and went hot |
 
 The `detail` column carries JSON — the byte count of an injection, the tool
 and the path of a blocked write.
@@ -319,6 +335,115 @@ addressed absolutely, so the fallback does not change the outcome.
 reach a brain directory through the shell. That gap is closed by narrowing the
 sandbox, not by pretending the guard covers it.
 
+## The memory layer
+
+The cortex answers "who am I". The hippocampus answers "what do I already
+know" — and it is the part of the plugin where the model is allowed to want
+something, but not to have it.
+
+### A proposal is not a memory
+
+A memory enters the brain in three steps, and only the second one is the
+model's to write:
+
+```
+  model                     human                     brain
+  ────                      ─────                     ─────
+  propose_memory ──▶ proposals/<id>.md ──approve──▶ memory/<id>.md
+                        (model's words)   (panel)     (the model's words,
+                                                       kept by a human)
+                          │                  │
+                          └──reject──▶ stays in proposals/ with the reason
+```
+
+| Rule | Why |
+| --- | --- |
+| The model may **propose**, never **write** | a model that rewrites its own memory can be talked into anything |
+| The model may not **cite itself** | the source of a memory is filled in by the host, from the session's own coordinates |
+| A rejected proposal is **kept**, not deleted | the user must be able to see what the model wanted to remember, and why it was not allowed to |
+| Every decision is **one git commit** | a brain's history reads as the history of what it learned and who allowed it |
+
+The host owns the source because a model asked to cite itself cites itself
+generously. `SessionCoordinates` (`src/host/coordinates.ts`) watches the
+session's own `session/event` stream and remembers the sequence number of the
+last user message; when a proposal arrives, the host writes
+`source = { session, messages: [lastUserSeq, currentSeq], at }` into the card.
+The `session.snapshotEvents()` API is deprecated in current DSH, so the
+coordinates are tracked by subscribing to the event stream instead.
+
+### The card
+
+A card is a markdown file with a front matter block. The fields are the ones
+the user needs in order to rule on it:
+
+| Field | Written by | What it is |
+| --- | --- | --- |
+| `type` | model | `decision`, `preference` or `lesson` |
+| `title` | model | one line that names the memory |
+| `aliases` | model | **at least two** words a future question will use to ask for it |
+| `body` | model | what is true, in words that will still be true next month |
+| `verification` | model | how to check that it is still true |
+| `rationale` | model | why this is worth remembering |
+| `source` | **host** | which session, which messages, when |
+| `state` | host | `cold`, `warm` or `hot` |
+
+The model supplies the first six and never the last two. `validateProposal()`
+checks the model's half; `validateSource()` checks the host's half. Keeping
+them apart is what makes the rule enforceable: the model cannot supply a
+source, because the source is not a parameter of the tool.
+
+**The aliases are the asking words.** One way to ask is not a way to find: a
+memory with a single alias is a memory that cannot be retrieved by the question
+it was kept for. The tool therefore asks for at least two, and the projection
+always shows them.
+
+### The index is a clue list, not the memories
+
+`INDEX.md` is derived. It is rebuilt from the cards whenever they change, and
+a hand-edited index is an index that lies — so the prompt never reads the
+file; it reads `projectionLines()`, the same function that rebuilds the file.
+
+What the model gets in the prompt is one line per memory, and the line
+degrades with the memory's heat:
+
+| State | The line | Meaning |
+| --- | --- | --- |
+| `hot` | `- [type] id — title — aliases: a, b — summary` | used lately; fetch it freely |
+| `warm` | `- [type] id — title — aliases: a, b` | worth knowing that it exists |
+| `cold` | `- [type] id — title` | the id survives; the rest is fetched on demand |
+
+The id never goes, because a card that cannot be addressed cannot be fetched.
+Heat decides the order of the lines, so what the brain used lately comes first.
+
+### Heat
+
+A memory that is used is a memory that was worth keeping. `recall_memory`
+marks every card it returns as `hot` and writes the moment down, so a later
+forgetting pass can tell a memory nobody ever needed from a memory that was
+needed once. Approving a proposal promotes it to `warm`: a memory that was
+just approved has been used by a human, but not by the model.
+
+## The model-facing tools
+
+Two tools, and the split between them is the design:
+
+| Tool | What it does | What it may not do |
+| --- | --- | --- |
+| `recall_memory` | fetches a memory by id, or searches by a word; returns the **body** of the memory | it cannot fetch a memory of a brain this session is not bound to |
+| `propose_memory` | writes a proposal that waits for a human | it cannot write a memory, and it cannot cite a source |
+
+Both read the session from the execution context (`exec.agent.id` is the
+session id), so both know *which* brain they are talking to without the model
+having to say so. A session without a brain is told so plainly — the tools
+answer "this session is not bound to a brain" rather than inventing a memory.
+
+Recalling warms the brain: the returned cards are marked hot, the projection is
+rebuilt, and the ledger records a `memory.recalled` entry.
+
+The index in the prompt is the clue; the tool is the fetch. The model is told
+so in the tool description, because a model that reads the index as the memory
+will quote a one-line summary as if it were the whole thing.
+
 ## The IPC surface
 
 Every route is a `POST` under `/api/dsh-agent-brain/`, with a JSON body and the same
@@ -340,10 +465,16 @@ envelope:
 | `unbind-session` | `{ sessionId }` | `{ removed }` |
 | `session-binding` | `{ sessionId }` | `{ binding, brain }` — both `null` when unbound |
 | `audit` | `{ brainId?, sessionId?, limit? }` | `{ entries }` — newest first |
+| `list-proposals` | `{ brainId }` | `{ proposals }` — the cards waiting for a decision |
+| `list-cards` | `{ brainId }` | `{ cards }` — the approved memories |
+| `approve-proposal` | `{ brainId, id }` | `{ card }` — it moved to `memory/` |
+| `reject-proposal` | `{ brainId, id, reason }` | `{ card }` — it stays in `proposals/`, with the reason |
+| `projection` | `{ brainId }` | `{ text }` — the index as the model sees it |
 | `client-log` | `{ where, detail, level? }` | `{ logged }` |
 
 Error codes are stable strings: `dsh-agent-brain/bad-json`, `dsh-agent-brain/bad-request`,
 `brain/not-found`, `brain/exists`, `brain/bad-name`, `brain/too-large`,
+`card/not-found`, `card/missing-field`, `card/bad-type`,
 `dsh-agent-brain/internal`.
 
 `client-log` exists because the browser console is not reachable from a server
@@ -358,15 +489,20 @@ src/
 │   ├── index.ts          plugin entry: open the database, register everything
 │   ├── db.ts             schema, WAL, forward-only migrations (node:sqlite)
 │   ├── store.ts          repository layer (brains / bindings / audit)
-│   ├── library.ts        what a brain is: directory, git, binding rules
+│   ├── library.ts        what a brain is: directory, git, binding rules, memories
 │   ├── brains.ts         the asset directory: create, read, write, commit
 │   ├── inject.ts         the injection and the guard
 │   ├── takeover.ts       the channel watcher: notices when the brain is taken away
+│   ├── card.ts           the card contract: fields, validation, serialisation
+│   ├── card-error.ts     the card error codes
+│   ├── cards.ts          the hippocampus on disk: memory/, proposals/, INDEX.md
+│   ├── coordinates.ts    the session coordinates that make a source provable
+│   ├── memory-tools.ts   recall_memory and propose_memory
 │   ├── ipc.ts            the /api/dsh-agent-brain/* routes and the envelope
 │   └── paths.ts          $DSH_HOME / $DSH_AGENTS_HOME resolution
 ├── client/               the browser half
 │   ├── index.tsx         register the sidebar tab, the composer pill, the header button
-│   ├── panel.tsx         the brain manager panel
+│   ├── panel.tsx         the brain manager panel and the approval queue
 │   ├── pill.tsx          the composer dock pill
 │   ├── header-button.tsx the session header entry
 │   ├── manager.ts        open the manager
@@ -415,3 +551,6 @@ tarball installs and runs with no registry access.
 | Brain id | slug plus a short random suffix | the slug keeps the directory readable, the suffix keeps two brains with the same name apart |
 | Binding per session | one | `session_id` is the primary key of `session_bindings` |
 | Guarded tools | `write`, `edit`, `apply_patch` | `bash` is **not** guarded — narrow the sandbox instead |
+| Aliases per memory | 2 | one way to ask is not a way to find |
+| Cards per recall | 3 | the rest is a second call, not a longer answer |
+| Memory index size | 8 KiB (`BRAIN_INDEX_MAX_BYTES`) | the index is a clue list; the bodies are fetched one at a time |

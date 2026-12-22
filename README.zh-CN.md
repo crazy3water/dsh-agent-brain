@@ -9,6 +9,9 @@
 ```text
 ~/.agents/brain/写作助手-n7mz0a/
   BRAIN.md      ← 身份与规矩。被注入进每一条消息。
+  INDEX.md      ← 这颗大脑记得什么的索引。自动重建。
+  memory/       ← 人批准过的记忆
+  proposals/    ← 模型提议、等人裁决的记忆
   brain.json    ← 元数据，供插件索引
   .gitignore
   .git/         ← 这个大脑自己的历史
@@ -26,7 +29,7 @@ dsh-agent-brain 换了个位置：**身份不该是模型推断出来的东西�
 - 文件在磁盘上，不是会话日志里 → 会话丢了、插件迁移了、换机器了，大脑还在；
 - 每个大脑自带 git → 改了什么、什么时候改的、为什么改，都查得到。
 
-## 三个设计约束
+## 四个设计约束
 
 **1. 大脑是文件，不是数据库里的字符串。**
 资产在 `~/.agents/brain/<id>/`，SQLite（`$DSH_HOME/storages/brain/brain.db`）只做索引：谁存在、谁绑给了哪个会话、发生过什么。拷贝一个目录就是拷贝一个大脑，连同它的历史。
@@ -38,6 +41,9 @@ dsh-agent-brain 换了个位置：**身份不该是模型推断出来的东西�
 
 **3. 模型不能改写自己的宪法。**
 `write` / `edit` / `apply_patch` 三个工具在触碰大脑目录时会被 guard 拦下，并返回一句人话：*大脑资产由人维护，请把修改建议交给用户。* 拦截会进账本。
+
+**4. 记忆在被批准之前只是提议。**
+模型可以用 `propose_memory` *提议*一条记忆，但永远不能写入记忆。提议先躺在 `proposals/`，等你在面板里点头，才变成 `memory/` 里的记忆。模型也不能给自己作证：出处（会话、消息区间、时间戳）由宿主从会话自己的坐标里写进去。
 
 > 已知边界：当前 guard 不覆盖 `bash`。能跑 shell 的模型仍可绕道写文件。这个缺口靠收窄沙箱来关，不是靠假装 guard 覆盖了它。
 
@@ -67,7 +73,7 @@ dsh plugin --profile web add /path/to/dsh-agent-brain
 
 ## 用法
 
-- **右栏「大脑」标签页**：新建大脑、编辑 `BRAIN.md`、看注入账本。
+- **右栏「大脑」标签页**：新建大脑、编辑 `BRAIN.md`、裁决模型提议的记忆、看注入账本。
 - **输入栏下方那一行**：一枚小药丸，显示当前会话绑着哪个大脑，点它进面板（和用量读数同一行、同一视觉语言）。
 - **会话标题栏**：一个入口按钮，直达大脑管理。
 
@@ -76,6 +82,15 @@ dsh plugin --profile web add /path/to/dsh-agent-brain
 **换大脑要换会话。** 一个会话只能有一个大脑——中途换会让这一段对话同时有两个身份。面板里解除绑定后开新会话即可。
 
 `BRAIN.md` 改完从**下一个**会话生效（当前会话注入的是冻结副本）。保存即一次 git commit。
+
+### 模型对记忆能做什么、不能做什么
+
+| 模型 | 人 |
+|---|---|
+| `propose_memory`：写下提议 | 批准或丢弃，并可留下理由 |
+| `recall_memory`：按 id 或关键词取回记忆 | 看得到有哪些记忆、它们从哪来 |
+
+提示词里带的是记忆的**索引**——每条一行，最热的排在最前——模型再用 `recall_memory` 去取它需要的那条正文。被用过的记忆会变热，因此能活过下一轮遗忘。
 
 ## 数据落在哪
 
@@ -104,7 +119,7 @@ It is maintained by a human; a change takes effect in the next session.
 
 ```text
 src/
-  host/         宿主半边：SQLite、资产目录、注入、guard、IPC
+  host/         宿主半边：SQLite、资产目录、注入、guard、记忆卡片、IPC
   client/       浏览器半边：右栏面板、输入栏药丸、标题栏按钮
   shared/       两边共用的协议与注入块格式
 lib/index.js    构建产物：宿主半边
@@ -117,7 +132,7 @@ client/client.js 构建产物：浏览器半边
 
 浏览器半边不碰数据库、不碰大脑目录，一切走 `/api/dsh-agent-brain/*`：
 
-`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `client-log`
+`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` · `projection` · `client-log`
 
 统一信封：`{ ok: true, value }` 或 `{ ok: false, error: { code, message } }`。
 
@@ -145,7 +160,7 @@ npm run watch   # 宿主半边和浏览器半边都热重建
 
 - **M0（已完成）**：大脑目录 + git、SQLite 库、会话绑定、强制注入、写入 guard、注入账本、右栏面板、输入栏药丸。
 - **M1（已完成）**：双通道注入（提示词 section + required context）、来源水印、接管检测与上报。
-- **M2**：海马——记忆卡片、`propose_memory` 工具、审批队列、溯源视图。
+- **M2（已完成）**：海马——磁盘上的记忆卡片、`propose_memory` 工具、人工审批队列、`recall_memory` 工具，以及模型无法伪造的出处规则。
 - **M3**：做梦——压缩触发、夜间触发、隔离 worktree，让巩固不碰活动会话。
 - **M4**：激活策略——模型什么时候该去查，投影长什么样。
 

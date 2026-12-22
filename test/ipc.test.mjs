@@ -76,12 +76,17 @@ test('every route lives under the plugin prefix', async () => {
   await withRoutes(({ routes }) => {
     const paths = [...routes.keys()].sort()
     assert.deepEqual(paths, [
+      '/api/dsh-agent-brain/approve-proposal',
       '/api/dsh-agent-brain/audit',
       '/api/dsh-agent-brain/bind-session',
       '/api/dsh-agent-brain/client-log',
       '/api/dsh-agent-brain/create-brain',
       '/api/dsh-agent-brain/get-brain',
       '/api/dsh-agent-brain/list-brains',
+      '/api/dsh-agent-brain/list-cards',
+      '/api/dsh-agent-brain/list-proposals',
+      '/api/dsh-agent-brain/projection',
+      '/api/dsh-agent-brain/reject-proposal',
       '/api/dsh-agent-brain/session-binding',
       '/api/dsh-agent-brain/state',
       '/api/dsh-agent-brain/unbind-session',

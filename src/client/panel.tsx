@@ -16,7 +16,12 @@ import * as api from './api'
 import { bumpBrainVersion, getBrainVersion, subscribeBrainVersion } from './bus'
 import { getClientContext, serviceOf } from './context'
 import { translate, translateOr } from './i18n'
-import type { WireAuditEntry, WireBrain, WireBrainDetail } from '../shared/protocol'
+import type {
+  WireAuditEntry,
+  WireBrain,
+  WireBrainDetail,
+  WireCard,
+} from '../shared/protocol'
 
 /** Props the sidebar seat hands to the panel body. */
 export interface BrainPanelProps {
@@ -28,6 +33,130 @@ export interface BrainPanelProps {
 interface CreateState {
   name: string
   description: string
+}
+
+/**
+ * The memory section: the approval queue and the memories of one brain.
+ *
+ * A proposal is the model's guess that something is worth keeping; a memory
+ * is what a human decided. The queue is therefore the first thing shown, and
+ * a proposal is shown with everything needed to rule on it: what it says, how
+ * to check it, and where it came from.
+ */
+function MemorySection(props: {
+  brain: WireBrain | null
+  proposals: WireCard[]
+  cards: WireCard[]
+  busy: boolean
+  rejecting: string | null
+  rejectReason: string
+  onRejectReason: (value: string) => void
+  onStartReject: (id: string) => void
+  onApprove: (proposal: WireCard) => void
+  onReject: (proposal: WireCard) => void
+}): JSX.Element {
+  const { brain, proposals, cards } = props
+
+  return (
+    <div className="dsh-br-card">
+      <div className="dsh-br-card-head">
+        <span className="dsh-br-title">{translate('panel.memory')}</span>
+        {brain ? <span className="dsh-br-badge on">{brain.name}</span> : null}
+      </div>
+
+      {!brain ? <div className="dsh-br-hint">{translate('panel.memory.pick')}</div> : null}
+
+      {brain ? (
+        <>
+          <div className="dsh-br-title">{translate('panel.proposals')}</div>
+          {proposals.length === 0 ? (
+            <div className="dsh-br-hint">{translate('panel.proposalsEmpty')}</div>
+          ) : (
+            proposals.map((proposal) => (
+              <div className="dsh-br-card" key={proposal.id}>
+                <div className="dsh-br-card-head">
+                  <span className="dsh-br-title">{proposal.title}</span>
+                  <span className="dsh-br-badge">{proposal.type}</span>
+                </div>
+                <div className="dsh-br-description">{proposal.body}</div>
+                <div className="dsh-br-path">
+                  {translate('panel.memory.aliases')}: {proposal.aliases.join(', ')}
+                </div>
+                <div className="dsh-br-path">
+                  {translate('panel.memory.source')}: {proposal.source.session}
+                  {proposal.source.messages.length
+                    ? ` · ${proposal.source.messages.join('–')}`
+                    : ''}
+                </div>
+                <div className="dsh-br-path">
+                  {translate('panel.memory.verification')}: {proposal.verification}
+                </div>
+                <div className="dsh-br-path">
+                  {translate('panel.memory.rationale')}: {proposal.rationale}
+                </div>
+                {props.rejecting === proposal.id ? (
+                  <label className="dsh-br-field">
+                    <span>{translate('panel.reject.reason')}</span>
+                    <input
+                      value={props.rejectReason}
+                      onChange={(event) => props.onRejectReason(event.target.value)}
+                    />
+                  </label>
+                ) : null}
+                <div className="dsh-br-actions">
+                  <button
+                    type="button"
+                    className="dsh-br-button primary"
+                    disabled={props.busy}
+                    onClick={() => props.onApprove(proposal)}
+                  >
+                    {translate('panel.action.approve')}
+                  </button>
+                  <button
+                    type="button"
+                    className="dsh-br-button danger"
+                    disabled={props.busy || (props.rejecting === proposal.id && !props.rejectReason.trim())}
+                    onClick={() =>
+                      props.rejecting === proposal.id
+                        ? props.onReject(proposal)
+                        : props.onStartReject(proposal.id)
+                    }
+                  >
+                    {translate('panel.action.reject')}
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+
+          <div className="dsh-br-title">{translate('panel.memories')}</div>
+          {cards.length === 0 ? (
+            <div className="dsh-br-hint">{translate('panel.memoriesEmpty')}</div>
+          ) : (
+            cards.map((card) => (
+              <div className="dsh-br-card" key={card.id}>
+                <div className="dsh-br-card-head">
+                  <span className="dsh-br-title">{card.title}</span>
+                  <span className="dsh-br-badge">{card.state}</span>
+                </div>
+                <div className="dsh-br-description">{card.body}</div>
+                <div className="dsh-br-path">
+                  {translate('panel.memory.aliases')}: {card.aliases.join(', ')}
+                </div>
+                <div className="dsh-br-path">
+                  {translate('panel.memory.source')}: {card.source.session}
+                  {card.source.messages.length ? ` · ${card.source.messages.join('–')}` : ''}
+                </div>
+                <div className="dsh-br-path">
+                  {translate('panel.memory.verification')}: {card.verification}
+                </div>
+              </div>
+            ))
+          )}
+        </>
+      ) : null}
+    </div>
+  )
 }
 
 /**
@@ -43,6 +172,13 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [hostUp, setHostUp] = useState<boolean | null>(null)
+  // The memories of one brain: what is waiting for a decision, and what was
+  // kept.
+  const [memoryBrainId, setMemoryBrainId] = useState<string | null>(null)
+  const [proposals, setProposals] = useState<WireCard[]>([])
+  const [cards, setCards] = useState<WireCard[]>([])
+  const [rejecting, setRejecting] = useState<string | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
 
   const version = useSyncExternalStore(
     subscribeBrainVersion,
@@ -104,6 +240,55 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
   useEffect(() => {
     void reload()
   }, [reload, version])
+
+  /**
+   * Follow the brain of the session on screen.
+   *
+   * The panel opens on the memories of the brain the session is bound to: the
+   * queue the user has to rule on belongs to the brain in use, not to the one
+   * they happened to create last.
+   */
+  useEffect(() => {
+    if (!currentSessionId) return
+    let alive = true
+    void api
+      .sessionBinding(currentSessionId)
+      .then(({ brain }) => {
+        if (alive && brain) setMemoryBrainId((current) => current ?? brain.id)
+      })
+      .catch(() => {
+        // A session without a binding is normal; nothing to follow.
+      })
+    return () => {
+      alive = false
+    }
+  }, [currentSessionId])
+
+  /** Load the proposals and the memories of the selected brain. */
+  useEffect(() => {
+    if (!memoryBrainId) {
+      setProposals([])
+      setCards([])
+      return
+    }
+    let alive = true
+    void (async () => {
+      try {
+        const [pending, kept] = await Promise.all([
+          api.listProposals(memoryBrainId),
+          api.listCards(memoryBrainId),
+        ])
+        if (!alive) return
+        setProposals(pending)
+        setCards(kept)
+      } catch (cause) {
+        if (alive) setError(cause instanceof Error ? cause.message : String(cause))
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [memoryBrainId, version])
 
   /** Run one host mutation, then refresh. */
   const mutate = useCallback(
@@ -211,6 +396,34 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
     void mutate(() => api.unbindSession(currentSessionId))
   }, [currentSessionId, mutate])
 
+  /** Keep a proposal: it becomes a memory of the brain. */
+  const approve = useCallback(
+    (proposal: WireCard) => {
+      if (!memoryBrainId) return
+      void mutate(async () => {
+        await api.approveProposal(memoryBrainId, proposal.id)
+        setNotice(translate('panel.memory.approved', { title: proposal.title }))
+      })
+    },
+    [memoryBrainId, mutate],
+  )
+
+  /** Discard a proposal, with the reason kept next to it. */
+  const reject = useCallback(
+    (proposal: WireCard) => {
+      if (!memoryBrainId) return
+      const reason = rejectReason.trim()
+      if (!reason) return
+      void mutate(async () => {
+        await api.rejectProposal(memoryBrainId, proposal.id, reason)
+        setRejecting(null)
+        setRejectReason('')
+        setNotice(translate('panel.memory.rejected'))
+      })
+    },
+    [memoryBrainId, mutate, rejectReason],
+  )
+
   const health = useMemo(() => {
     const state =
       hostUp === false
@@ -220,6 +433,11 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
           : translate('panel.health.ok')
     return translate('panel.health', { count: brains.length, state })
   }, [brains.length, error, hostUp])
+
+  const selectedBrain = useMemo(
+    () => brains.find((brain) => brain.id === memoryBrainId) ?? null,
+    [brains, memoryBrainId],
+  )
 
   return (
     <div className="dsh-br-root">
@@ -352,6 +570,13 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
               </button>
               <button
                 type="button"
+                className="dsh-br-button"
+                onClick={() => setMemoryBrainId(brain.id)}
+              >
+                {translate('panel.action.memories')}
+              </button>
+              <button
+                type="button"
                 className="dsh-br-button danger"
                 disabled={busy || !currentSessionId}
                 onClick={() => unbindCurrent()}
@@ -362,6 +587,22 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
           </div>
         ))}
       </div>
+
+      <MemorySection
+        brain={selectedBrain}
+        proposals={proposals}
+        cards={cards}
+        busy={busy}
+        rejecting={rejecting}
+        rejectReason={rejectReason}
+        onRejectReason={setRejectReason}
+        onStartReject={(id) => {
+          setRejecting(id)
+          setRejectReason('')
+        }}
+        onApprove={approve}
+        onReject={reject}
+      />
 
       <div className="dsh-br-card">
         <div className="dsh-br-title">{translate('panel.audit')}</div>
