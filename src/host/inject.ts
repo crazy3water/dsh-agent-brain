@@ -10,17 +10,26 @@
  * 2. The guard: the model may read a brain, but it may not rewrite one. The
  *    brain is the human's side of the contract; a model that edits its own
  *    constitution is a model that can be talked into anything.
+ *
+ * The injection travels on two channels, because either of them can be taken
+ * away by the harness: a prompt section, and a required runtime context. See
+ * `takeover.ts` for the detection that watches both.
  */
 import type { Context } from '@deepseek-ai/cordis'
 // Loads the `ctx.tools` declaration of the tools service.
 import type { ToolGuard } from '@deepseek-ai/dsh-tools'
 import { isAbsolute, resolve } from 'node:path'
-import { BRAIN_FILE_NAME, buildInjectionBlock } from '../shared/protocol'
+import { BRAIN_FILE_NAME, brainMarker, buildInjectionBlock } from '../shared/protocol'
 import { readBrainFile } from './brains'
 import type { BrainStore } from './store'
+import { BRAIN_CONTEXT_NAME, installChannelWatcher } from './takeover'
+import type { ChannelWatcher } from './takeover'
 
 /** The tools that can change a file. */
 const FILE_MUTATION_TOOLS = new Set(['write', 'edit', 'apply_patch'])
+
+/** The name of the prompt section this plugin owns. */
+export const BRAIN_SECTION_NAME = 'dsh-agent-brain:identity'
 
 /**
  * The minimum an agent has to offer for the injection to be installed.
@@ -66,10 +75,14 @@ export function installBrainInjection(
 
   const text = buildInjectionBlock({ id: brain.id, name: brain.name }, content)
   const bytes = Buffer.byteLength(text, 'utf8')
+  const marker = brainMarker(brain.id)
+
+  let disposed = false
+  let watcher: ChannelWatcher | undefined
 
   const fiber = agent.ctx.inject(['systemPrompt'], (scope) => {
     scope.systemPrompt.section({
-      name: 'dsh-agent-brain:identity',
+      name: BRAIN_SECTION_NAME,
       // Right after the harness identity and before the deployment persona:
       // the brain says who the agent is, the persona says what role it plays.
       order: scope.systemPrompt.getSectionOrder('HARNESS_IDENTITY') + 10,
@@ -80,6 +93,36 @@ export function installBrainInjection(
       // interpolation would throw on it.
       interpolate: false,
     })
+
+    // The second channel: the same brain, as a required runtime context.
+    //
+    // A prompt section can be replaced by a complete persona, and a runtime
+    // context can be suppressed; a *required* context survives the
+    // suppression. The brain therefore travels twice, and the price of that
+    // is known and accepted: the brain is paid for twice per turn.
+    scope.systemPrompt.context({
+      name: BRAIN_CONTEXT_NAME,
+      // Before the working directory: the brain says who the agent is before
+      // the harness says where it works.
+      order: scope.systemPrompt.getContextOrder('WORKING_DIRECTORY') - 10,
+      text: () => text,
+      interpolate: false,
+      required: true,
+    })
+
+    // The watcher is installed here, not before: the channels exist from this
+    // moment on, so every event it sees is a fact about a live brain.
+    const created = installChannelWatcher(agent.ctx, store, {
+      sessionId,
+      brainId: brain.id,
+      marker,
+      contextName: BRAIN_CONTEXT_NAME,
+    })
+    if (disposed) {
+      created.dispose()
+      return
+    }
+    watcher = created
   })
 
   store.appendAudit({
@@ -87,14 +130,20 @@ export function installBrainInjection(
     brainId: brain.id,
     sessionId,
     actor: 'system',
-    detail: JSON.stringify({ bytes, file: BRAIN_FILE_NAME }),
+    detail: JSON.stringify({
+      bytes,
+      file: BRAIN_FILE_NAME,
+      channels: ['section', 'context'],
+    }),
   })
 
   ctx.logger?.info?.(
-    `dsh-agent-brain: session ${sessionId} carries brain ${brain.id} (${bytes} bytes)`,
+    `dsh-agent-brain: session ${sessionId} carries brain ${brain.id} (${bytes} bytes, two channels)`,
   )
 
   return () => {
+    disposed = true
+    watcher?.dispose()
     try {
       fiber.dispose()
     } catch {

@@ -206,7 +206,9 @@ assembler anyway, and skipping it keeps the ledger honest.
 **3. Inject.** The frozen text is registered as a system-prompt section named
 `dsh-agent-brain:identity`, ordered right after the harness identity and before the
 deployment persona — the brain says who the agent is, the persona says what
-role it plays. An `inject` entry with the byte count goes into the ledger.
+role it plays. The same text is registered a second time as a *required* runtime
+context, so that either channel can be taken away without taking the brain with
+it (see the next section). An `inject` entry with the byte count goes into the ledger.
 
 **4. Next session.** Because the text was frozen, editing `BRAIN.md` during a
 session cannot change that session. The next session bound to the same brain
@@ -216,6 +218,43 @@ that makes the prefix byte-stable, seen from the other side.
 A binding is immutable within a session. Switching brains mid-session would
 give the conversation two identities, so the way out is to unbind in the panel
 and start a new session.
+
+## Two channels, and the watcher that notices when one is taken away
+
+The brain reaches the model on **two** channels, because the harness can take
+either of them away and the brain has to survive one of them.
+
+| Channel | Where it lives | What takes it away |
+| --- | --- | --- |
+| Prompt section | `scope.systemPrompt.section({ name: 'dsh-agent-brain:identity', order: HARNESS_IDENTITY + 10 })` | a preset whose persona is marked `complete` — a complete section replaces **every** other section |
+| Required runtime context | `scope.systemPrompt.context({ name: 'dsh-agent-brain:brain', order: WORKING_DIRECTORY − 10, required: true })` | a session that stops carrying a runtime context at all; a *non*-required context is dropped by `suppressRuntimeContext()`, a required one survives it |
+
+Both channels carry the same frozen text, so the brain is paid for twice per
+turn. That price is deliberate: a brain that arrives through one channel while
+the other is taken is still a brain, and a brain that arrives through neither
+is no longer an agent.
+
+The harness does not announce a takeover. There is no `preset:changed` and no
+`persona:updated` event, and the assembly waterfall is not a witness either: a
+complete section is restored *after* the waterfall runs, so a listener sees a
+prompt the model never received. The only honest witness is the session log —
+the `system/message` event carries the prompt the provider actually got.
+
+So the plugin watches the session's own events (`src/host/takeover.ts`):
+
+| Event | What it says | Ledger entry |
+| --- | --- | --- |
+| `system/message` without the brain marker (`brain id: <id>`) | the section channel was taken over | `inject.takeover` |
+| `user/message` whose runtime-context snapshot no longer carries `dsh-agent-brain:brain` | the second channel was dropped | `inject.lost` |
+| either channel coming back | the brain is arriving again | `inject.restored` |
+
+Every transition is recorded **once**, not once per turn: a takeover that
+repeats every turn is one fact, and a ledger that repeats itself is a ledger
+nobody reads.
+
+The watermark is `brain id: <id>` — the plugin puts it in the block it builds
+(`brainMarker()` in `src/shared/protocol.ts`) and looks for it in the committed
+prompt.
 
 ## Byte stability
 
@@ -322,6 +361,7 @@ src/
 │   ├── library.ts        what a brain is: directory, git, binding rules
 │   ├── brains.ts         the asset directory: create, read, write, commit
 │   ├── inject.ts         the injection and the guard
+│   ├── takeover.ts       the channel watcher: notices when the brain is taken away
 │   ├── ipc.ts            the /api/dsh-agent-brain/* routes and the envelope
 │   └── paths.ts          $DSH_HOME / $DSH_AGENTS_HOME resolution
 ├── client/               the browser half

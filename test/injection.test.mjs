@@ -15,6 +15,7 @@ const {
   BRAIN_FILE_NAME,
   BrainLibrary,
   BrainStore,
+  brainMarker,
   buildInjectionBlock,
   installBrainInjection,
   openDatabase,
@@ -36,16 +37,25 @@ function withBrain(run) {
   }
 }
 
-/** A context that records the sections an agent installs. */
+/** A context that records the sections and contexts an agent installs. */
 function fakeAgent(sessionId) {
   const sections = []
+  const contexts = []
+  const listeners = new Map()
   let disposed = false
   return {
     id: 'agent-1',
     session: { id: sessionId },
     sections,
+    contexts,
     get disposed() {
       return disposed
+    },
+    /** Fire a session event at the listeners the plugin registered. */
+    emit(type, data) {
+      for (const handler of [...(listeners.get('session/event') ?? [])]) {
+        handler({ id: sessionId }, { type, data })
+      }
     },
     ctx: {
       logger: { info() {}, warn() {}, error() {} },
@@ -53,13 +63,26 @@ function fakeAgent(sessionId) {
         setup({
           systemPrompt: {
             getSectionOrder: () => 100,
+            getContextOrder: () => 100,
             section: (definition) => sections.push(definition),
+            context: (definition) => contexts.push(definition),
           },
         })
         return {
           dispose() {
             disposed = true
           },
+        }
+      },
+      on(event, handler) {
+        const list = listeners.get(event) ?? []
+        list.push(handler)
+        listeners.set(event, list)
+        return () => {
+          listeners.set(
+            event,
+            (listeners.get(event) ?? []).filter((item) => item !== handler),
+          )
         }
       },
     },
@@ -129,7 +152,7 @@ test('a bound session gets one frozen section', () => {
     assert.equal(section.order, 110)
 
     const before = section.text()
-    assert.match(before, /Be brief\./ === false ? /never matches/ : /Editor/)
+    assert.match(before, /Editor/)
 
     // The file changes, the session does not: the prefix stays byte-identical.
     writeFileSync(join(brain.root, BRAIN_FILE_NAME), '# Editor\n\nSomething else.\n', 'utf8')
@@ -138,6 +161,28 @@ test('a bound session gets one frozen section', () => {
     assert.equal(typeof dispose, 'function')
     dispose()
     assert.equal(agent.disposed, true)
+  })
+})
+
+test('the brain travels on a second, required channel', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-1b', brain.id)
+    const agent = fakeAgent('session-1b')
+
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    assert.equal(agent.contexts.length, 1)
+    const context = agent.contexts[0]
+    assert.equal(context.name, 'dsh-agent-brain:brain')
+    // A required context survives a runtime-context suppression.
+    assert.equal(context.required, true)
+    assert.equal(context.interpolate, false)
+    assert.equal(context.order, 90)
+    assert.equal(
+      context.text(),
+      agent.sections[0].text(),
+      'both channels carry the same brain',
+    )
   })
 })
 
@@ -215,5 +260,104 @@ test('the guard only watches the three file tools', () => {
     // The shell is not covered in this milestone; the limitation is documented
     // rather than hidden.
     assert.equal(refusal, undefined)
+  })
+})
+
+/** The system prompt the session committed, with or without the brain. */
+function committedPrompt(text) {
+  return { message: { content: [{ type: 'text', text }] } }
+}
+
+/** A runtime-context snapshot with the given contribution names. */
+function snapshot(names) {
+  return {
+    source: {
+      kind: 'runtime-context',
+      form: 'snapshot',
+      sections: names.map((name) => ({ name })),
+    },
+  }
+}
+
+test('a takeover is written to the ledger when the prompt drops the brain', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-6', brain.id)
+    const agent = fakeAgent('session-6')
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    // The prompt the provider actually received, without the brain: a
+    // complete persona section replaced every other section.
+    agent.emit('system/message', committedPrompt('You are a deployment persona.'))
+
+    const takeovers = store
+      .listAudit({ sessionId: 'session-6' })
+      .filter((entry) => entry.kind === 'inject.takeover')
+    assert.equal(takeovers.length, 1, 'the takeover is recorded')
+    assert.match(takeovers[0].detail, /section/)
+  })
+})
+
+test('a takeover is recorded once, not on every turn', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-7', brain.id)
+    const agent = fakeAgent('session-7')
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    agent.emit('system/message', committedPrompt('You are a deployment persona.'))
+    agent.emit('system/message', committedPrompt('You are a deployment persona.'))
+    agent.emit('system/message', committedPrompt('You are a deployment persona.'))
+
+    const takeovers = store
+      .listAudit({ sessionId: 'session-7' })
+      .filter((entry) => entry.kind === 'inject.takeover')
+    assert.equal(takeovers.length, 1, 'the ledger does not repeat itself')
+  })
+})
+
+test('a brain that arrives is not a takeover', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-8', brain.id)
+    const agent = fakeAgent('session-8')
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    agent.emit('system/message', committedPrompt(`You are an agent.\n${brainMarker(brain.id)}`))
+
+    const takeovers = store
+      .listAudit({ sessionId: 'session-8' })
+      .filter((entry) => entry.kind === 'inject.takeover')
+    assert.equal(takeovers.length, 0, 'a healthy prompt raises nothing')
+  })
+})
+
+test('the recovery of a channel is written to the ledger', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-9', brain.id)
+    const agent = fakeAgent('session-9')
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    agent.emit('system/message', committedPrompt(`You are an agent.\n${brainMarker(brain.id)}`))
+    agent.emit('system/message', committedPrompt('You are a deployment persona.'))
+    agent.emit('system/message', committedPrompt(`You are an agent.\n${brainMarker(brain.id)}`))
+
+    const entries = store.listAudit({ sessionId: 'session-9' })
+    assert.equal(entries.filter((entry) => entry.kind === 'inject.takeover').length, 1)
+    assert.equal(entries.filter((entry) => entry.kind === 'inject.restored').length, 1)
+  })
+})
+
+test('the runtime-context channel is watched as well', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-10', brain.id)
+    const agent = fakeAgent('session-10')
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    agent.emit('user/message', snapshot(['dsh-agent-brain:brain']))
+    agent.emit('user/message', snapshot(['something-else']))
+
+    const lost = store
+      .listAudit({ sessionId: 'session-10' })
+      .filter((entry) => entry.kind === 'inject.lost')
+    assert.equal(lost.length, 1, 'the loss of the second channel is recorded')
+    assert.match(lost[0].detail, /context/)
   })
 })

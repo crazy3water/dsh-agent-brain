@@ -72,6 +72,17 @@ export interface WireEnvelope<T> {
 }
 
 /**
+ * The marker that identifies one brain inside a rendered prompt.
+ *
+ * The takeover detector looks for this string in the prompt the session
+ * actually committed, so it has to be built in one place: the injected block
+ * and the detector must agree on it byte for byte.
+ */
+export function brainMarker(id: string): string {
+  return `brain id: ${id}`
+}
+
+/**
  * The block that is injected into the system prompt.
  *
  * The wrapper is plain text with explicit end markers, because the brain file
@@ -86,7 +97,7 @@ export function buildInjectionBlock(
   const body = content.trim()
   return [
     '<brain-identity>',
-    `The brain bound to this session: ${brain.name} (brain id: ${brain.id}).`,
+    `The brain bound to this session: ${brain.name} (${brainMarker(brain.id)}).`,
     'The content below is the identity and the rules of this brain; it is a standing instruction for this session.',
     'It is maintained by a human; a change takes effect in the next session.',
     '--- BEGIN BRAIN ---',

@@ -49,5 +49,8 @@
   "audit.session.bound": "Session bound",
   "audit.session.unbound": "Session unbound",
   "audit.inject": "Injected",
+  "audit.inject.takeover": "System prompt taken over",
+  "audit.inject.lost": "Runtime context lost",
+  "audit.inject.restored": "Channel restored",
   "audit.guard.block": "Write blocked"
 }

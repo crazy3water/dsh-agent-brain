@@ -48,6 +48,13 @@ the user remembering to paste anything: the host writes it into the prompt.
 Because the text does not change during the session, the prompt prefix stays
 byte-identical and the provider's KV cache survives the turn.
 
+The same text is also registered as a *required* runtime context
+(`dsh-agent-brain:brain`). A persona preset marked `complete` replaces every
+other prompt section, and the harness has no event for that — so the plugin
+watches the session's own log instead and writes `inject.takeover` to the
+ledger the moment the brain stops arriving. See
+[docs/architecture.md](docs/architecture.md#two-channels-and-the-watcher-that-notices-when-one-is-taken-away).
+
 **3. The model cannot rewrite its own constitution.**
 `write`, `edit` and `apply_patch` are refused when their target lands inside
 a brain directory, and the model gets a human-readable answer: *the brain
@@ -185,13 +192,14 @@ refreshed; a change in `lib/index.js` needs `dsh web` restarted.
 
 - **M0 (done)**: brain directory + git, SQLite index, session binding, forced
   injection, write guard, injection ledger, sidebar panel, composer pill.
-- **M1**: source marking — let the model say which brain a rule came from.
-- **M2**: intake — distil candidate memories from a session; the user ticks
-  them before they enter the brain, and every intake is one git commit.
-- **M3**: consolidation and scheduled prompts — a nightly pass that hardens
-  the brain (the prompt lives in its own file, editable in the plugin).
-- **M4**: evaluation — five controlled comparisons, so "does this brain
-  actually help" becomes a number.
+- **M1 (done)**: two-channel injection (a prompt section and a required runtime
+  context), a source watermark, and a watcher that reports a takeover.
+- **M2**: hippocampus — memory cards, a `propose_memory` tool, an approval
+  queue and a provenance view.
+- **M3**: dreaming — a compaction trigger, a nightly trigger and an isolated
+  worktree, so consolidation never touches the live session.
+- **M4**: activation — when the model should go looking, and what a projection
+  looks like.
 
 ## License
 

@@ -34,6 +34,8 @@ dsh-agent-brain 换了个位置：**身份不该是模型推断出来的东西�
 **2. 注入是强制的，且字节稳定。**
 会话一旦绑定大脑，`BRAIN.md` 在会话开始时读一次，冻结成 system prompt 的一个 section（`dsh-agent-brain:identity`）。不是靠提示词"记得注入"，是宿主直接写进 prompt。因为整个会话期间这段文本不变，前缀字节一致，服务商的 KV 缓存不会每轮失效。
 
+同一段文本还会注册成一条 *required* 的运行时上下文（`dsh-agent-brain:brain`）。persona 预设里勾了 `complete` 时会顶掉所有其他 prompt section，而 harness 不会为这件事发任何事件——所以插件改为盯会话自己的日志，一旦大脑不再到达，就往账本写一条 `inject.takeover`。见 [docs/architecture.md](docs/architecture.md#two-channels-and-the-watcher-that-notices-when-one-is-taken-away)。
+
 **3. 模型不能改写自己的宪法。**
 `write` / `edit` / `apply_patch` 三个工具在触碰大脑目录时会被 guard 拦下，并返回一句人话：*大脑资产由人维护，请把修改建议交给用户。* 拦截会进账本。
 
@@ -142,10 +144,10 @@ npm run watch   # 宿主半边和浏览器半边都热重建
 ## 路线图
 
 - **M0（已完成）**：大脑目录 + git、SQLite 库、会话绑定、强制注入、写入 guard、注入账本、右栏面板、输入栏药丸。
-- **M1**：来源标记——让模型能说清"这条规矩来自哪个大脑"。
-- **M2**：入脑清单——从会话里提炼候选记忆，用户勾选后才入脑，每次入脑一次 git commit。
-- **M3**：巩固与定时任务——定时触发巩固提示词（提示词独立存放、可在插件里改）。
-- **M4**：评测——五组对照，把"这个大脑到底有没有用"变成可测的数字。
+- **M1（已完成）**：双通道注入（提示词 section + required context）、来源水印、接管检测与上报。
+- **M2**：海马——记忆卡片、`propose_memory` 工具、审批队列、溯源视图。
+- **M3**：做梦——压缩触发、夜间触发、隔离 worktree，让巩固不碰活动会话。
+- **M4**：激活策略——模型什么时候该去查，投影长什么样。
 
 ## License
 

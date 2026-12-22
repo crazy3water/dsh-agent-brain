@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Two channels instead of one** — the brain is now injected both as the
+  system-prompt section `dsh-agent-brain:identity` and as a *required* runtime
+  context `dsh-agent-brain:brain`. A persona preset marked `complete`
+  replaces every other section; a required context survives that, so the brain
+  arrives either way.
+- **A watermark in the block** — the injected text carries `brain id: <id>`, so
+  the plugin can tell "the brain is missing from the prompt" from "the brain is
+  in the prompt".
+- **A watcher that notices a takeover** — the harness has no event for a
+  persona taking over the prompt, and the assembly waterfall runs *before* a
+  complete section is restored, so neither can be trusted as a witness. The
+  plugin watches the session's own events instead and writes `inject.takeover`,
+  `inject.lost` and `inject.restored` to the ledger — once per transition, not
+  once per turn.
 
 ## [0.1.0] — 2026-12-21
 
@@ -23,7 +38,7 @@ session header.
 - **SQLite index** — `$DSH_HOME/storages/brain/brain.db` remembers which brains
   exist, which session is bound to which brain and what happened.
 - **Forced injection** — a bound session gets the brain file frozen into a
-  system-prompt section (`dsh-brain:identity`). The prefix is byte-stable for
+  system-prompt section (`dsh-agent-brain:identity`). The prefix is byte-stable for
   the whole session, so the provider's cache survives the turn.
 - **Write guard** — `write`, `edit` and `apply_patch` are refused when they
   target a brain directory, and every refusal is written to the ledger.

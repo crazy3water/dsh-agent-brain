@@ -12,6 +12,8 @@ rewritten by the model.
 |---|---|
 | **A brain is a directory** | Each brain is `~/.agents/brain/<id>/` — a `BRAIN.md` you write, a `brain.json` with the metadata, a `.gitignore`, and its own git history. Copying the directory copies the brain. |
 | **The injection is forced** | A session bound to a brain carries that brain's `BRAIN.md` as a system-prompt section from its first turn on. It does not depend on a prompt asking for it. |
+| **Two channels** | The same text also arrives as a required runtime context, so a persona preset that replaces every prompt section cannot take the brain away. |
+| **A takeover is reported** | If the brain stops reaching the prompt, the ledger says so — `inject.takeover` — instead of the session quietly running without it. |
 | **Frozen per session** | The file is read once at session start. Edits take effect in the next session, never in the middle of a running one. |
 | **Every save is a commit** | Saving `BRAIN.md` writes the file and records a git commit, so what changed and when stays readable. |
 | **The model cannot rewrite it** | `write`, `edit` and `apply_patch` are refused when they target a brain directory, and the refusal is written to the ledger. |

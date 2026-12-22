@@ -49,5 +49,8 @@
   "audit.session.bound": "会话绑定",
   "audit.session.unbound": "会话解绑",
   "audit.inject": "注入",
+  "audit.inject.takeover": "系统提示词被接管",
+  "audit.inject.lost": "运行时上下文丢失",
+  "audit.inject.restored": "通道已恢复",
   "audit.guard.block": "写入拦截"
 }

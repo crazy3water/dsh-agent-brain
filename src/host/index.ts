@@ -194,7 +194,9 @@ export { BrainLibrary } from './library'
 export { BrainStore } from './store'
 export { openDatabase } from './db'
 export { registerIpcRoutes } from './ipc'
-export { installBrainInjection, registerBrainGuard } from './inject'
+export { installBrainInjection, registerBrainGuard, BRAIN_SECTION_NAME } from './inject'
+export { installChannelWatcher, BRAIN_CONTEXT_NAME } from './takeover'
+export type { ChannelState, ChannelWatcher, ChannelWatcherOptions } from './takeover'
 export {
   brainTemplate,
   createBrainAssets,
@@ -210,6 +212,7 @@ export {
   BRAIN_FILE_MAX_BYTES,
   BRAIN_FILE_NAME,
   META_FILE_NAME,
+  brainMarker,
   buildInjectionBlock,
 } from '../shared/protocol'
 export type {
