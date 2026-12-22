@@ -21,6 +21,8 @@ import type {
   WireBrain,
   WireBrainDetail,
   WireCard,
+  WireDreamPlan,
+  WireDreamResult,
 } from '../shared/protocol'
 
 /** Props the sidebar seat hands to the panel body. */
@@ -50,10 +52,15 @@ function MemorySection(props: {
   busy: boolean
   rejecting: string | null
   rejectReason: string
+  plan: WireDreamPlan | null
+  result: WireDreamResult | null
   onRejectReason: (value: string) => void
   onStartReject: (id: string) => void
   onApprove: (proposal: WireCard) => void
   onReject: (proposal: WireCard) => void
+  onPlanDream: () => void
+  onRunDream: () => void
+  onCloseDream: () => void
 }): JSX.Element {
   const { brain, proposals, cards } = props
 
@@ -68,6 +75,76 @@ function MemorySection(props: {
 
       {brain ? (
         <>
+          <div className="dsh-br-actions">
+            <button
+              type="button"
+              className="dsh-br-button"
+              disabled={props.busy}
+              onClick={props.onPlanDream}
+            >
+              {translate('panel.action.dream')}
+            </button>
+          </div>
+
+          {props.plan ? (
+            <div className="dsh-br-card">
+              <div className="dsh-br-card-head">
+                <span className="dsh-br-title">{translate('panel.dream.plan')}</span>
+                <span className="dsh-br-badge">
+                  {translate('panel.dream.counts', {
+                    demoted: props.plan.demotions.length,
+                    proposed: props.plan.amendments.length,
+                  })}
+                </span>
+              </div>
+              {props.plan.findings.length === 0 ? (
+                <div className="dsh-br-hint">{translate('panel.dream.empty')}</div>
+              ) : (
+                props.plan.findings.map((finding) => (
+                  <div className="dsh-br-path" key={`${finding.kind}-${finding.cardId}`}>
+                    {finding.kind}: {finding.detail}
+                  </div>
+                ))
+              )}
+              <div className="dsh-br-actions">
+                <button
+                  type="button"
+                  className="dsh-br-button primary"
+                  disabled={props.busy}
+                  onClick={props.onRunDream}
+                >
+                  {translate('panel.action.dreamRun')}
+                </button>
+                <button
+                  type="button"
+                  className="dsh-br-button"
+                  onClick={props.onCloseDream}
+                >
+                  {translate('panel.action.cancel')}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {props.result ? (
+            <div className="dsh-br-card">
+              <div className="dsh-br-card-head">
+                <span className="dsh-br-title">{translate('panel.dream.done')}</span>
+                <span className="dsh-br-badge">
+                  {translate('panel.dream.counts', {
+                    demoted: props.result.demotions.length,
+                    proposed: props.result.amendments.length,
+                  })}
+                </span>
+              </div>
+              {props.result.notes.map((note) => (
+                <div className="dsh-br-path" key={note}>
+                  {note}
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <div className="dsh-br-title">{translate('panel.proposals')}</div>
           {proposals.length === 0 ? (
             <div className="dsh-br-hint">{translate('panel.proposalsEmpty')}</div>
@@ -179,6 +256,9 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
   const [cards, setCards] = useState<WireCard[]>([])
   const [rejecting, setRejecting] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
+  // The dream: what it would change, and what it changed.
+  const [dreamPlan, setDreamPlan] = useState<WireDreamPlan | null>(null)
+  const [dreamResult, setDreamResult] = useState<WireDreamResult | null>(null)
 
   const version = useSyncExternalStore(
     subscribeBrainVersion,
@@ -266,6 +346,10 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
 
   /** Load the proposals and the memories of the selected brain. */
   useEffect(() => {
+    // A plan belongs to the brain it was made for; looking at another brain
+    // must not show the first one's dream.
+    setDreamPlan(null)
+    setDreamResult(null)
     if (!memoryBrainId) {
       setProposals([])
       setCards([])
@@ -424,8 +508,43 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
     [memoryBrainId, mutate, rejectReason],
   )
 
-  const health = useMemo(() => {
-    const state =
+  /**
+   * Look at what a dream would change, without changing it.
+   *
+   * The plan is shown before anything happens: a dream decides what the brain
+   * forgets, and that decision belongs to the person who owns the brain.
+   */
+  const planDream = useCallback(() => {
+    if (!memoryBrainId) return
+    void (async () => {
+      try {
+        const plan = await api.dreamPlan(memoryBrainId)
+        setDreamPlan(plan)
+        setDreamResult(null)
+        setError(null)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      }
+    })()
+  }, [memoryBrainId])
+
+  /** Run the dream that was just shown. */
+  const runDream = useCallback(() => {
+    if (!memoryBrainId) return
+    void mutate(async () => {
+      const result = await api.dream(memoryBrainId)
+      setDreamResult(result)
+      setDreamPlan(null)
+      setNotice(
+        translate('panel.dream.done', {
+          demoted: result.demotions.length,
+          proposed: result.amendments.length,
+        }),
+      )
+    })
+  }, [memoryBrainId, mutate])
+
+  const health = useMemo(() => {    const state =
       hostUp === false
         ? translate('panel.health.off')
         : error
@@ -595,6 +714,8 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
         busy={busy}
         rejecting={rejecting}
         rejectReason={rejectReason}
+        plan={dreamPlan}
+        result={dreamResult}
         onRejectReason={setRejectReason}
         onStartReject={(id) => {
           setRejecting(id)
@@ -602,6 +723,12 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
         }}
         onApprove={approve}
         onReject={reject}
+        onPlanDream={planDream}
+        onRunDream={runDream}
+        onCloseDream={() => {
+          setDreamPlan(null)
+          setDreamResult(null)
+        }}
       />
 
       <div className="dsh-br-card">

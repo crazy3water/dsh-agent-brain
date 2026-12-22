@@ -262,4 +262,20 @@ export function registerIpcRoutes(
     const brainId = requireString(input.brainId, 'brainId')
     return { text: library.projection(brainId) }
   })
+
+  /* ------------------------------------------------------------------ *
+   * The dream: what the brain would forget, and what it would change.
+   * ------------------------------------------------------------------ */
+
+  registerRoute(ctx, 'dream-plan', 'dream-plan', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const brainId = requireString(input.brainId, 'brainId')
+    return library.dreamPlan(brainId)
+  })
+
+  registerRoute(ctx, 'dream', 'dream', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const brainId = requireString(input.brainId, 'brainId')
+    return library.dream(brainId)
+  })
 }

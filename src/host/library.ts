@@ -13,6 +13,8 @@ import type {
   WireBrain,
   WireBrainDetail,
   WireCard,
+  WireDreamPlan,
+  WireDreamResult,
 } from '../shared/protocol'
 import {
   BrainAssetError,
@@ -37,6 +39,9 @@ import {
 } from './cards'
 import { type CardSource, type MemoryCard, type ProposalInput, makeCardId } from './card'
 import { CardError } from './card-error'
+import { planDreaming } from './dreaming/pass'
+import type { DreamPlan } from './dreaming/pass'
+import { runDreaming } from './dreaming/run'
 import { brainsRoot } from './paths'
 import type { BrainStore } from './store'
 
@@ -313,6 +318,69 @@ export class BrainLibrary {
     return buildIndex(brain.root)
   }
 
+  /**
+   * What a dreaming pass would do to this brain.
+   *
+   * The plan is computed without touching anything, so the user can be shown
+   * what the brain would forget and what it would like to change before
+   * anything happens.
+   */
+  dreamPlan(brainId: string): WireDreamPlan {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
+    return this.toWirePlan(planDreaming(brain.root))
+  }
+
+  /**
+   * Dream one brain.
+   *
+   * The pass runs in a worktree and fast-forwards the live brain onto the
+   * result, so a session that is reading the brain never sees it half-dreamed.
+   * What the pass forgets, it forgets on its own; what it would change, it
+   * only proposes.
+   */
+  dream(brainId: string): WireDreamResult {
+    const brain = this.store.getBrain(brainId)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
+    const result = runDreaming(brain.root)
+    this.store.appendAudit({
+      kind: 'memory.dreamed',
+      brainId,
+      actor: 'dreaming',
+      detail: JSON.stringify({
+        demoted: result.demoted,
+        proposed: result.proposed,
+        committed: result.committed,
+      }),
+    })
+    const plan = this.toWirePlan(result.plan)
+    return { ...plan, committed: result.committed, notes: result.notes }
+  }
+
+  /** Turn a dream plan into the shape the client sees. */
+  private toWirePlan(plan: DreamPlan): WireDreamPlan {
+    return {
+      demotions: plan.demotions.map((demotion) => ({
+        cardId: demotion.cardId,
+        from: demotion.from,
+        to: demotion.to,
+        reason: demotion.reason,
+      })),
+      amendments: plan.amendments.map((amendment) => ({
+        id: amendment.id,
+        target: amendment.target,
+        kind: amendment.kind,
+        title: amendment.title,
+        rationale: amendment.rationale,
+      })),
+      findings: plan.findings.map((finding) => ({
+        kind: finding.kind,
+        cardId: finding.cardId,
+        detail: finding.detail,
+      })),
+    }
+  }
+
   /** Library counters. */
   stats(): { brains: number; bindings: number; audit: number } {
     return this.store.stats()
@@ -364,6 +432,8 @@ function toWireCard(card: MemoryCard): WireCard {
     state: card.state,
     lastRecalledAt: card.lastRecalledAt,
     body: card.body,
+    ...(card.patchTarget ? { patchTarget: card.patchTarget } : {}),
+    ...(card.patch ? { patch: { ...card.patch } } : {}),
   }
 }
 

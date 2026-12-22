@@ -81,6 +81,8 @@ test('every route lives under the plugin prefix', async () => {
       '/api/dsh-agent-brain/bind-session',
       '/api/dsh-agent-brain/client-log',
       '/api/dsh-agent-brain/create-brain',
+      '/api/dsh-agent-brain/dream',
+      '/api/dsh-agent-brain/dream-plan',
       '/api/dsh-agent-brain/get-brain',
       '/api/dsh-agent-brain/list-brains',
       '/api/dsh-agent-brain/list-cards',
@@ -176,6 +178,31 @@ test('the audit route can be filtered', async () => {
     const filtered = await post('audit', { sessionId: 'session-7' })
     assert.ok(filtered.payload.value.entries.length >= 1)
     assert.ok(filtered.payload.value.entries.every((entry) => entry.sessionId === 'session-7'))
+  })
+})
+
+test('the dream routes report a plan before they change anything', async () => {
+  await withRoutes(async ({ post }) => {
+    const brain = (await post('create-brain', { name: 'Dreamer' })).payload.value.brain
+
+    const plan = await post('dream-plan', { brainId: brain.id })
+    assert.equal(plan.status, 200)
+    assert.equal(plan.payload.ok, true)
+    assert.deepEqual(plan.payload.value.demotions, [])
+    assert.deepEqual(plan.payload.value.amendments, [])
+
+    const dream = await post('dream', { brainId: brain.id })
+    assert.equal(dream.status, 200)
+    assert.equal(dream.payload.value.committed, false, 'a brain with nothing to dream about stays as it is')
+    assert.match(dream.payload.value.notes.join(' '), /Nothing to dream about/)
+  })
+})
+
+test('a dream for a brain that does not exist is refused', async () => {
+  await withRoutes(async ({ post }) => {
+    const plan = await post('dream-plan', { brainId: 'nope' })
+    assert.equal(plan.status, 404)
+    assert.equal(plan.payload.error.code, 'brain/not-found')
   })
 })
 

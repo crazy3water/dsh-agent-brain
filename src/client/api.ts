@@ -11,6 +11,8 @@ import type {
   WireBrain,
   WireBrainDetail,
   WireCard,
+  WireDreamPlan,
+  WireDreamResult,
   WireEnvelope,
 } from '../shared/protocol'
 
@@ -165,4 +167,20 @@ export async function rejectProposal(
 export async function projection(brainId: string): Promise<string> {
   const value = await post<{ text: string }>('projection', { brainId })
   return value.text
+}
+
+/**
+ * What one dream would change, without changing anything.
+ *
+ * The plan is shown first on purpose: a dream is a decision about what the
+ * brain forgets, and a decision the user cannot see beforehand is a decision
+ * the user cannot make.
+ */
+export async function dreamPlan(brainId: string): Promise<WireDreamPlan> {
+  return post<WireDreamPlan>('dream-plan', { brainId })
+}
+
+/** Run one dream over a brain. */
+export async function dream(brainId: string): Promise<WireDreamResult> {
+  return post<WireDreamResult>('dream', { brainId })
 }

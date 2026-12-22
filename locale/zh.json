@@ -72,5 +72,11 @@
   "audit.memory.proposed": "记忆提议",
   "audit.memory.approved": "记忆留下",
   "audit.memory.rejected": "提议丢弃",
-  "audit.memory.recalled": "记忆召回"
+  "audit.memory.recalled": "记忆召回",
+  "panel.action.dream": "做梦",
+  "panel.action.dreamRun": "开始做梦",
+  "panel.dream.plan": "这次做梦会改动什么",
+  "panel.dream.empty": "暂时没有什么需要做梦的。",
+  "panel.dream.counts": "忘记 {demoted} 条，提案 {proposed} 条",
+  "panel.dream.done": "做梦完成：忘记 {demoted} 条，提案 {proposed} 条。"
 }

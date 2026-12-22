@@ -20,7 +20,17 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type CardState, type MemoryCard, cardSummary, parseCard, serializeCard } from './card'
+import {
+  type CardPatch,
+  type CardSource,
+  type CardState,
+  type CardType,
+  type MemoryCard,
+  applyPatch,
+  cardSummary,
+  parseCard,
+  serializeCard,
+} from './card'
 import { CardError } from './card-error'
 
 /** The directory that holds the approved cards. */
@@ -173,6 +183,12 @@ function indexLine(card: MemoryCard): string {
  *
  * The card moves from `proposals/` to `memory/`, the projection is rebuilt
  * and the decision is one git commit.
+ *
+ * An *amendment* is the other kind of proposal: it names the card it changes
+ * and the fields it wants to change. Approving it does not create a memory, it
+ * rewrites one — the source, the state and the recall history of the card stay
+ * exactly as they were, because where a memory came from and how it was used
+ * are facts, not opinions.
  */
 export function approveProposal(
   root: string,
@@ -183,12 +199,70 @@ export function approveProposal(
   if (!card) {
     throw new CardError('card/not-found', `There is no proposal "${id}".`)
   }
+
+  if (card.patchTarget) {
+    const target = readCard(root, 'memory', card.patchTarget)
+    if (!target) {
+      throw new CardError(
+        'card/not-found',
+        `There is no memory "${card.patchTarget}" to amend.`,
+      )
+    }
+    const amended = applyPatch(target, card.patch ?? {})
+    writeCard(root, 'memory', amended)
+    removeCard(root, 'proposal', id)
+    buildIndex(root)
+    commitBrain(root, `memory: amend ${target.id} (${id})`, options.author)
+    return amended
+  }
+
   const approved: MemoryCard = { ...card, state: card.state === 'cold' ? 'warm' : card.state }
   writeCard(root, 'memory', approved)
   removeCard(root, 'proposal', id)
   buildIndex(root)
   commitBrain(root, `memory: approve ${id}`, options.author)
   return approved
+}
+
+/**
+ * Draft an amendment: a proposal that changes an existing card.
+ *
+ * The dreaming pass writes these. They are not memories and they are not
+ * applied on their own — they land in the same approval queue as everything
+ * else, because a machine rewriting a memory is exactly the thing the user
+ * has to rule on.
+ */
+export function draftAmendment(
+  root: string,
+  input: {
+    id: string
+    target: string
+    patch: CardPatch
+    type: CardType
+    title: string
+    aliases: string[]
+    body: string
+    verification: string
+    rationale: string
+    source: CardSource
+  },
+): MemoryCard {
+  const proposal: MemoryCard = {
+    id: input.id,
+    type: input.type,
+    title: input.title,
+    aliases: input.aliases,
+    source: input.source,
+    verification: input.verification,
+    rationale: input.rationale,
+    state: 'cold',
+    lastRecalledAt: '',
+    body: input.body,
+    patch: input.patch,
+    patchTarget: input.target,
+  }
+  writeCard(root, 'proposal', proposal)
+  return proposal
 }
 
 /**

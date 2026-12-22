@@ -82,6 +82,42 @@ export interface WireCard {
   lastRecalledAt: string
   /** The memory itself. */
   body: string
+  /** The card this proposal amends, when it is an amendment. */
+  patchTarget?: string
+  /** The fields this proposal wants to change. */
+  patch?: { title?: string; aliases?: string[]; body?: string; verification?: string }
+}
+
+/** One thing a dreaming pass noticed. */
+export interface WireDreamFinding {
+  /** `stale`, `conflict`, `oversized` or `alias-gap`. */
+  kind: string
+  cardId: string
+  detail: string
+}
+
+/** What a dreaming pass would do. */
+export interface WireDreamPlan {
+  /** The cards that would leave the projection. */
+  demotions: { cardId: string; from: string; to: string; reason: string }[]
+  /** The amendments that would be proposed. */
+  amendments: {
+    id: string
+    target: string
+    kind: string
+    title: string
+    rationale: string
+  }[]
+  /** Everything the pass noticed. */
+  findings: WireDreamFinding[]
+}
+
+/** What a dreaming pass did. */
+export interface WireDreamResult extends WireDreamPlan {
+  /** Whether the changes reached the live brain. */
+  committed: boolean
+  /** Notes about anything unusual. */
+  notes: string[]
 }
 
 /** Uniform envelope used by every route. */

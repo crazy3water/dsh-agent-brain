@@ -45,6 +45,27 @@ export interface MemoryCard {
   state: CardState
   lastRecalledAt: string
   body: string
+  /**
+   * Set when this card is not a memory of its own but an *amendment* of
+   * another card: the fields it wants to change.
+   */
+  patch?: CardPatch
+  /** The card an amendment changes. */
+  patchTarget?: string
+}
+
+/**
+ * The fields an amendment may change.
+ *
+ * An amendment never changes the source: the memory keeps the origin it was
+ * derived from, because the origin did not change — only the way it is
+ * phrased.
+ */
+export interface CardPatch {
+  title?: string
+  aliases?: string[]
+  body?: string
+  verification?: string
 }
 
 /** The card types this plugin understands. */
@@ -86,6 +107,12 @@ export function parseCard(text: string): MemoryCard {
     body: body.trim(),
   }
 
+  const patchTarget = readString(fields.patch_target)
+  if (patchTarget) {
+    card.patchTarget = patchTarget
+    card.patch = readPatch(fields.patch)
+  }
+
   if (!card.id) throw new CardError('card/invalid', 'The card has no id.')
   if (!CARD_TYPES.includes(card.type)) {
     throw new CardError('card/invalid', `The card "${card.id}" has an unknown type: ${card.type}`)
@@ -114,10 +141,51 @@ export function serializeCard(card: MemoryCard): string {
     `rationale: ${scalar(card.rationale)}`,
     `state: ${scalar(card.state)}`,
     `last_recalled_at: ${scalar(card.lastRecalledAt)}`,
-    '---',
-    '',
   ]
+  if (card.patchTarget) {
+    lines.push(`patch_target: ${scalar(card.patchTarget)}`)
+    lines.push('patch:')
+    const patch = card.patch ?? {}
+    if (patch.title !== undefined) lines.push(`  title: ${scalar(patch.title)}`)
+    if (patch.aliases !== undefined) {
+      lines.push(`  aliases: [${patch.aliases.map((alias) => scalar(alias)).join(', ')}]`)
+    }
+    if (patch.body !== undefined) lines.push(`  body: ${scalar(patch.body)}`)
+    if (patch.verification !== undefined) {
+      lines.push(`  verification: ${scalar(patch.verification)}`)
+    }
+  }
+  lines.push('---', '')
   return `${lines.join('\n')}\n${card.body.trim()}\n`
+}
+
+/** Read the patch of an amendment out of its front matter. */
+function readPatch(value: unknown): CardPatch {
+  const map = readMap(value)
+  const patch: CardPatch = {}
+  if (map.title !== undefined) patch.title = readString(map.title)
+  if (Array.isArray(map.aliases)) {
+    patch.aliases = map.aliases.map((entry) => readString(entry)).filter((entry) => entry.length > 0)
+  }
+  if (map.body !== undefined) patch.body = readString(map.body)
+  if (map.verification !== undefined) patch.verification = readString(map.verification)
+  return patch
+}
+
+/**
+ * Apply an amendment to a card.
+ *
+ * The source, the state and the recall history are *not* amendable: they are
+ * facts about where the memory came from and how it was used, not opinions
+ * about how it should read.
+ */
+export function applyPatch(card: MemoryCard, patch: CardPatch): MemoryCard {
+  const next: MemoryCard = { ...card }
+  if (patch.title !== undefined) next.title = patch.title
+  if (patch.aliases !== undefined) next.aliases = patch.aliases.slice(0, 3)
+  if (patch.body !== undefined) next.body = patch.body
+  if (patch.verification !== undefined) next.verification = patch.verification
+  return next
 }
 
 /**
@@ -199,6 +267,40 @@ export function validateProposal(raw: unknown): ProposalInput {
     verification,
     rationale,
   }
+}
+
+/**
+ * Check an amendment against the intake contract.
+ *
+ * An amendment changes how a memory reads, not where it came from. So it is
+ * checked like a proposal, with two differences: it must name the card it
+ * amends, and it must actually change something.
+ */
+export function validateAmendment(raw: unknown): { target: string; patch: CardPatch } {
+  if (!raw || typeof raw !== 'object') {
+    throw new CardError('card/invalid', 'The amendment is not an object.')
+  }
+  const record = raw as Record<string, unknown>
+  const target = readString(record.patch_target ?? record.patchTarget)
+  if (!target) {
+    throw new CardError('card/missing-field', 'patch_target is required: which card to amend.')
+  }
+
+  const patch = readPatch(record.patch)
+  const changes = Object.keys(patch)
+  if (changes.length === 0) {
+    throw new CardError('card/missing-field', 'The amendment changes nothing.')
+  }
+  if (patch.aliases !== undefined && patch.aliases.length < 2) {
+    throw new CardError(
+      'card/missing-field',
+      'An amended alias list still needs 2 or 3 ways this memory will be asked for later.',
+    )
+  }
+  if (patch.body !== undefined && !patch.body) {
+    throw new CardError('card/missing-field', 'An amended body cannot be empty.')
+  }
+  return { target, patch }
 }
 
 /**

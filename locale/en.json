@@ -72,5 +72,11 @@
   "audit.memory.proposed": "Memory proposed",
   "audit.memory.approved": "Memory kept",
   "audit.memory.rejected": "Proposal discarded",
-  "audit.memory.recalled": "Memory recalled"
+  "audit.memory.recalled": "Memory recalled",
+  "panel.action.dream": "Dream",
+  "panel.action.dreamRun": "Dream now",
+  "panel.dream.plan": "What a dream would change",
+  "panel.dream.empty": "Nothing needs dreaming about yet.",
+  "panel.dream.counts": "{demoted} to forget, {proposed} to propose",
+  "panel.dream.done": "Dream done: {demoted} forgotten, {proposed} proposed."
 }
