@@ -86,6 +86,31 @@ The prompt carries the **index** — one line per memory, the hottest first —
 and `recall_memory` fetches the body. Nothing is fetched that the model did
 not ask for, and every fetch is recorded.
 
+## Dreaming
+
+A brain that only grows is a landfill, so the panel has a **Dream** button.
+Press it and the brain first says what it *would* do — nothing changes yet:
+
+- a memory nobody has used for a long time leaves the projection (it stays on
+  disk, and in git, so it can be brought back);
+- two memories that say the same thing are proposed for a merge;
+- a memory too long for a prompt is proposed for compression;
+- a memory the model could not ask for by name is proposed a new name.
+
+Only the forgetting happens on its own. Everything else waits in the same
+approval queue as the model's own proposals, because a brain may forget
+without asking, but it may not rewrite what it knows without asking.
+
+The dream runs in its own worktree and lands on the live brain as one commit,
+so a session reading the brain never catches it half-dreamed.
+
+You do not have to press the button. The brain also dreams **every night**
+(three o'clock by default) and whenever a conversation of yours grows long
+enough to be compacted. Those dreams are free: they open no session, they cost
+no tokens, and they do not show up in your session list. If you would rather
+the brain only forgot when you tell it to, set `dreamNightly: false` and
+`dreamOnCompaction: false` in the plugin configuration.
+
 ## Where your data lives
 
 | Thing | Where |

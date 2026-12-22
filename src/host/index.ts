@@ -18,6 +18,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session'
 import { SessionCoordinates } from './coordinates'
 import { openDatabase } from './db'
+import { registerDreamTriggers } from './dreaming/triggers'
 import { registerIpcRoutes } from './ipc'
 import { installBrainInjection, registerBrainGuard } from './inject'
 import { BrainLibrary } from './library'
@@ -57,6 +58,26 @@ export interface Config {
    * guard, no listeners, no database.
    */
   enabled?: boolean
+  /**
+   * The hour of the night the brain dreams, in the host's local time.
+   *
+   * Default 3. Set it to a number outside 0–23 to switch the nightly dream
+   * off.
+   */
+  dreamHour?: number
+  /**
+   * Turn the nightly dream off.
+   *
+   * Default false — the brain dreams every night unless it is told not to.
+   */
+  dreamNightly?: boolean
+  /**
+   * Dream when a session bound to a brain compacts its context.
+   *
+   * Default true. A long conversation is exactly when there is something to
+   * consolidate.
+   */
+  dreamOnCompaction?: boolean
 }
 
 /**
@@ -159,6 +180,27 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
       const disposeGuard = registerBrainGuard(ctx, store)
       const disposeTools = registerMemoryTools(ctx, library, coordinates)
 
+      /**
+       * The night and the compaction.
+       *
+       * The brain dreams on its own; the model is never asked to decide that
+       * it is time to forget.
+       */
+      const hour = config?.dreamHour
+      const triggers = registerDreamTriggers(ctx, library, store, {
+        hour: typeof hour === 'number' && hour >= 0 && hour <= 23 ? hour : undefined,
+        nightly: config?.dreamNightly !== false,
+        onCompaction: config?.dreamOnCompaction !== false,
+        logger: {
+          info: (message: string) => {
+            ctx.logger?.info?.(message)
+          },
+          warn: (message: string) => {
+            ctx.logger?.warn?.(message)
+          },
+        },
+      })
+
       ctx.on('agent/created', (payload) => {
         installFor(payload.agent as unknown as AgentLike)
         return undefined
@@ -199,6 +241,7 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
           }
         }
         installed.clear()
+        triggers.dispose()
         disposeTools()
         disposeGuard()
       }
@@ -235,14 +278,23 @@ export { databasePath, brainsRoot, resolveAgentsHome, resolveDshHome } from './p
 export {
   CARD_STATES,
   CARD_TYPES,
+  applyPatch,
   cardSummary,
   makeCardId,
   parseCard,
   serializeCard,
+  validateAmendment,
   validateProposal,
   validateSource,
 } from './card'
-export type { CardSource, CardState, CardType, MemoryCard, ProposalInput } from './card'
+export type {
+  CardPatch,
+  CardSource,
+  CardState,
+  CardType,
+  MemoryCard,
+  ProposalInput,
+} from './card'
 export { CardError } from './card-error'
 export {
   INDEX_FILE,
@@ -252,6 +304,7 @@ export {
   buildIndex,
   cardPath,
   commitBrain,
+  draftAmendment,
   indexPath,
   listCards,
   memoryDir,
@@ -265,6 +318,26 @@ export {
   writeCard,
 } from './cards'
 export type { CardKind } from './cards'
+export {
+  DEFAULT_OVERSIZED_AFTER_CHARS,
+  DEFAULT_STALE_AFTER_DAYS,
+  dreamSource,
+  keywords,
+  makeAmendmentId,
+  planDreaming,
+} from './dreaming/pass'
+export type {
+  DreamAmendmentPlan,
+  DreamDemotion,
+  DreamFinding,
+  DreamFindingKind,
+  DreamOptions,
+  DreamPlan,
+} from './dreaming/pass'
+export { runDreaming } from './dreaming/run'
+export type { DreamResult, DreamRunOptions } from './dreaming/run'
+export { DEFAULT_DREAM_HOUR, msUntilNextHour, registerDreamTriggers } from './dreaming/triggers'
+export type { DreamTrigger, DreamTriggerOptions } from './dreaming/triggers'
 export { registerMemoryTools } from './memory-tools'
 export { SessionCoordinates } from './coordinates'
 export type { Coordinates } from './coordinates'
@@ -284,4 +357,7 @@ export type {
   WireBrain,
   WireBrainDetail,
   WireCard,
+  WireDreamFinding,
+  WireDreamPlan,
+  WireDreamResult,
 } from '../shared/protocol'

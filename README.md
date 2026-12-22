@@ -137,6 +137,54 @@ The prompt carries the **index** of the memories — one line each, the hottest
 first — and the model fetches the body it needs with `recall_memory`. A
 memory that is used goes hot, so it survives the next forgetting pass.
 
+## Dreaming
+
+A brain that only ever grows is a landfill. The dreaming pass is the part of
+the brain that forgets.
+
+Press **Dream** in the manager and the brain is asked what it would change.
+It answers with a plan, and nothing happens yet:
+
+| The pass notices | What it does |
+|---|---|
+| a memory nobody has used for a long time | takes it out of the projection — it stays on disk, in git, and can be brought back |
+| two memories that say the same thing | proposes keeping the newer one, with the older one folded into it |
+| a memory too long to sit in a prompt | proposes a short version that points at the original |
+| a memory the model could not ask for by name | proposes the missing names |
+
+Only the first is applied on its own. The rest are **proposals**: they wait
+in the same approval queue as the model's own memories, and they are applied
+only when you keep them. The brain never rewrites what it knows without
+asking; it only forgets what has stopped being useful, and forgetting is
+reversible — the git history has everything.
+
+A dream runs in its own worktree and is fast-forwarded onto the live brain
+in one commit, so a session that is reading the brain never catches it
+half-dreamed. If the brain changed while the dream was running, the dream is
+abandoned and nothing is applied.
+
+The same memories and the same clock always produce the same plan: a dream
+is a rule, not an opinion.
+
+### When the brain dreams by itself
+
+The brain does not wait to be asked. Two moments are enough:
+
+| Moment | What happens |
+|---|---|
+| **Every night** (three o'clock in the morning, by default) | every brain dreams |
+| **A compaction** — a conversation bound to a brain grew long enough to be compacted | the brain of that conversation dreams |
+
+The clock belongs to the host, never to the model: the model is never asked
+to decide that it is time to forget. One long conversation cannot start a
+dozen dreams — two dreams of the same brain are an hour apart at the very
+least — and the nightly dream never opens a session, so it costs no tokens
+and shows up nowhere in the session list.
+
+Set the hour with `dreamHour` in the plugin configuration, switch the nightly
+dream off with `dreamNightly: false`, and switch the compaction dream off
+with `dreamOnCompaction: false`.
+
 ## What it looks like on disk
 
 | Thing | Where |
@@ -185,7 +233,7 @@ directory. Everything goes through `/api/dsh-agent-brain/*`:
 `state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` ·
 `bind-session` · `unbind-session` · `session-binding` · `audit` ·
 `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` ·
-`projection` · `client-log`
+`projection` · `dream-plan` · `dream` · `client-log`
 
 One envelope for all of them: `{ ok: true, value }` or
 `{ ok: false, error: { code, message } }`.
@@ -221,8 +269,9 @@ refreshed; a change in `lib/index.js` needs `dsh web` restarted.
 - **M2 (done)**: hippocampus — memory cards on disk, a `propose_memory` tool, a
   human approval queue, a `recall_memory` tool, and a provenance rule the
   model cannot forge.
-- **M3**: dreaming — a compaction trigger, a nightly trigger and an isolated
-  worktree, so consolidation never touches the live session.
+- **M3 (done)**: dreaming — a deterministic forgetting pass that runs in its
+  own worktree, takes stale memories out of the projection, and proposes
+  merges, compressions and new names for the rest.
 - **M4**: activation — when the model should go looking, and what a projection
   looks like.
 

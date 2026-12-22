@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Dreaming** — the part of the brain that forgets. A deterministic pass
+  reads the memory cards and decides what the brain no longer needs: a memory
+  nobody has used for a long time leaves the projection, two memories that
+  say the same thing are proposed for a merge, a memory too long for a
+  prompt is proposed for compression, and a memory the model could not ask
+  for by name is proposed a new name.
+- **A dream is shown before it happens** — the panel asks the brain what it
+  would change and shows the plan; nothing is applied until you say so.
+- **Only forgetting happens on its own** — a demotion is applied directly
+  (the card stays on disk and in git, so it can be brought back), while every
+  amendment waits in the same approval queue as the model's own proposals.
+  A brain may forget without asking; it may not rewrite what it knows
+  without asking.
+- **A dream never touches the live brain halfway** — the pass runs in its own
+  `git worktree` and is fast-forwarded onto the brain as one commit, so a
+  session reading the brain never catches it half-dreamed. If the brain
+  changed while the dream was running, the dream is abandoned and the branch
+  is kept for inspection.
+- **The same dream twice** — the same memories and the same clock always
+  produce the same plan: a dream is a rule, not an opinion.
+- **The brain dreams by itself** — every night at three o'clock, and whenever a
+  bound conversation is compacted. The clock belongs to the host: the model is
+  never asked to decide that it is time to forget. A nightly dream opens no
+  session, costs no tokens and stays out of the session list; two dreams of
+  the same brain are at least an hour apart. `dreamHour`, `dreamNightly` and
+  `dreamOnCompaction` configure it.
 - **A hippocampus** — a brain now has a memory layer beside its identity: a
   directory of memory cards, an index that the prompt carries, and two tools
   the model can call.

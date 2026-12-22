@@ -21,6 +21,7 @@ prefix stays byte-identical. For installation and daily use, see the
 - [The guard](#the-guard)
 - [The memory layer](#the-memory-layer)
 - [The model-facing tools](#the-model-facing-tools)
+- [The dreaming pass](#the-dreaming-pass)
 - [The IPC surface](#the-ipc-surface)
 - [Module map](#module-map)
 - [Zero runtime dependencies](#zero-runtime-dependencies)
@@ -444,6 +445,100 @@ The index in the prompt is the clue; the tool is the fetch. The model is told
 so in the tool description, because a model that reads the index as the memory
 will quote a one-line summary as if it were the whole thing.
 
+## The dreaming pass
+
+A brain that only grows is a landfill. The dreaming pass is the part of the
+brain that forgets, and it is deliberately **not** a model call.
+
+### Rules, not opinions
+
+`planDreaming(root)` reads the cards and returns a plan. It is a pure
+function of the cards and the clock: the same memories and the same clock
+always produce the same plan, and the plan is computed without touching a
+file. That is what makes a dream reviewable — the user can be shown what
+would be forgotten before anything is forgotten.
+
+Four rules, in the order they are checked:
+
+| Rule | What it notices | What it proposes |
+| --- | --- | --- |
+| `stale` | a card nobody has used for `staleAfterDays` (30 by default) | demotion: the card leaves the projection |
+| `conflict` | two cards of the same type with the same title | an amendment: the newer body wins, the older one is folded into it |
+| `oversized` | a body longer than `oversizedAfterChars` (600 by default) | an amendment: a short body that points at the original |
+| `alias-gap` | a card the model could not ask for by name | an amendment: the missing names, taken from the title and the text |
+
+### Only forgetting happens on its own
+
+A demotion is applied directly. A memory that stopped being useful is not a
+decision a human has to make, and it is reversible: the card stays on disk,
+the git history keeps it, and a later pass can bring it back.
+
+Every amendment is a **proposal**. It is written to `proposals/` and waits in
+the same approval queue as the model's own memories. This is the line the
+whole design rests on: the brain may forget on its own, but it may not
+rewrite what it believes without asking.
+
+### The worktree
+
+The pass runs in a `git worktree` of the brain, on a branch named
+`dream/<stamp>`, and is fast-forwarded onto the live brain afterwards:
+
+```
+plan → worktree add → apply → commit ("dream: N demotion(s), M proposal(s)")
+      → merge --ff-only → worktree remove → branch -D
+```
+
+Two consequences fall out of this:
+
+- A session reading the brain never catches it half-dreamed. The live tree
+  changes in one fast-forward, which is one commit.
+- If the brain changed while the dream was running, the merge refuses, the
+  dream is abandoned, and **the branch is kept** — a dream that could not be
+  applied is not thrown away, because it might still be worth looking at.
+
+Before the worktree is opened, anything still uncommitted in the brain is
+committed as `brain: pending changes`. The plugin commits its own writes as
+it makes them, so what is left over was most likely written by a human — and
+the worktree has to be a copy of what the model would actually read.
+
+### What a dream cannot do
+
+- It cannot change a card's **source**. Provenance is the thing that makes a
+  memory checkable, and a pass that could rewrite it would be a pass that
+  could forge it.
+- It cannot write a memory. It can only draft a proposal.
+- It cannot run without a clock. There is no "now" to compare against, so
+  there is no staleness.
+
+### When the dream runs by itself
+
+`src/host/dreaming/triggers.ts` owns the two clocks of the brain. Neither of
+them is the model's:
+
+| Trigger | Signal | What it does |
+| --- | --- | --- |
+| The night | a timer armed for the next three o'clock (`dreamHour`) | dreams every brain |
+| The compaction | the session log event `compaction/summary` | dreams the brain bound to that session |
+
+Two decisions make this safe.
+
+**The dream never opens a session.** An LLM-assisted dream would need a
+session, a model call and a visible conversation at three in the morning.
+The deterministic pass needs none of them: it reads the cards, compares them
+against the clock and writes the result. A nightly dream therefore costs no
+tokens and leaves no trace in the session list.
+
+**The clock is the host's.** The model is never asked whether it is time to
+forget — a model that may decide to forget is a model that may forget what
+matters. The compaction trigger is the same kind of signal: the host sees
+that a conversation got long, and the host decides to consolidate.
+
+Two dreams of the same brain are at least an hour apart
+(`minIntervalMinutes`), so a single long conversation cannot start a dozen
+dreams. The nightly trigger re-arms itself after every run, counting from the
+moment it woke up, so a dream that runs late does not push the next one to
+the minute.
+
 ## The IPC surface
 
 Every route is a `POST` under `/api/dsh-agent-brain/`, with a JSON body and the same
@@ -470,6 +565,8 @@ envelope:
 | `approve-proposal` | `{ brainId, id }` | `{ card }` — it moved to `memory/` |
 | `reject-proposal` | `{ brainId, id, reason }` | `{ card }` — it stays in `proposals/`, with the reason |
 | `projection` | `{ brainId }` | `{ text }` — the index as the model sees it |
+| `dream-plan` | `{ brainId }` | `{ demotions, amendments, findings }` — what a dream would do |
+| `dream` | `{ brainId }` | the same, plus `{ committed, notes }` — what it did |
 | `client-log` | `{ where, detail, level? }` | `{ logged }` |
 
 Error codes are stable strings: `dsh-agent-brain/bad-json`, `dsh-agent-brain/bad-request`,
@@ -496,6 +593,10 @@ src/
 │   ├── card.ts           the card contract: fields, validation, serialisation
 │   ├── card-error.ts     the card error codes
 │   ├── cards.ts          the hippocampus on disk: memory/, proposals/, INDEX.md
+│   ├── dreaming/
+│   │   ├── pass.ts       the rules: what a dream would change
+│   │   ├── run.ts        the worktree: how a dream reaches the live brain
+│   │   └── triggers.ts   the clocks: the night and the compaction
 │   ├── coordinates.ts    the session coordinates that make a source provable
 │   ├── memory-tools.ts   recall_memory and propose_memory
 │   ├── ipc.ts            the /api/dsh-agent-brain/* routes and the envelope

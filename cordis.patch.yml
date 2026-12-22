@@ -7,6 +7,14 @@
 # brain assets from being rewritten by the model.
 #
 # The browser half is loaded from the `dsh.client` manifest in package.json.
+#
+# The dreaming pass runs on the host's clock: every night at `dreamHour`, and
+# whenever a bound conversation is compacted. Set `dreamNightly: false` or
+# `dreamOnCompaction: false` to let the brain forget only when it is told to.
 - insert:
     - id: brain
       name: 'dsh-agent-brain'
+      config:
+        dreamHour: 3
+        dreamNightly: true
+        dreamOnCompaction: true

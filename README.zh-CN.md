@@ -92,6 +92,38 @@ dsh plugin --profile web add /path/to/dsh-agent-brain
 
 提示词里带的是记忆的**索引**——每条一行，最热的排在最前——模型再用 `recall_memory` 去取它需要的那条正文。被用过的记忆会变热，因此能活过下一轮遗忘。
 
+## 做梦
+
+只会长大的大脑就是垃圾场。「做梦」是大脑里负责遗忘的那一部分。
+
+在管理器里点**做梦**，大脑会先回答「我要改什么」，然后什么都不动：
+
+| 做梦看到什么 | 它做什么 |
+|---|---|
+| 一条很久没人用过的记忆 | 把它移出投影——它还在磁盘上、还在 git 里，随时能拿回来 |
+| 两条在说同一件事的记忆 | 提议保留新的那条，把旧的折进去 |
+| 一条长到放不进提示词的记忆 | 提议一个短版本，指回原文 |
+| 一条模型没法用名字问到的记忆 | 提议补上缺的名字 |
+
+只有第一条是自己动手的。其余都是**提议**：和模型自己写的记忆躺在同一个审批队列里，你点「保留」才会生效。大脑不会不问一声就改写自己知道的东西；它只会忘掉不再有用的东西，而且忘掉是可逆的——git 历史里全都在。
+
+做梦在独立的 worktree 里跑，最后一次 fast-forward 合到活的大脑上，只留一个 commit，所以正在读大脑的会话不会读到「做了一半」的大脑。如果做梦期间大脑被改过，这次做梦就作废，什么都不改。
+
+同样的记忆、同样的时钟，永远得到同样的计划：做梦是一条规则，不是一次意见。
+
+### 大脑什么时候自己做梦
+
+大脑不用等人叫。两个时刻就够了：
+
+| 时刻 | 会发生什么 |
+|---|---|
+| **每天夜里**（默认凌晨三点） | 每个大脑都做梦 |
+| **一次压缩**——绑定了大脑的会话长到需要压缩上下文 | 这个会话所属的大脑做梦 |
+
+时钟归宿主管，不归模型管：模型永远不会被问「是不是该忘了」。一次长对话也起不了一串梦——同一个大脑两次做梦至少隔一小时——夜里的做梦不新建会话，不花 token，也不会出现在会话列表里。
+
+在插件配置里用 `dreamHour` 改小时数，用 `dreamNightly: false` 关掉夜里的梦，用 `dreamOnCompaction: false` 关掉压缩时的梦。
+
 ## 数据落在哪
 
 | 东西 | 位置 |
@@ -132,7 +164,7 @@ client/client.js 构建产物：浏览器半边
 
 浏览器半边不碰数据库、不碰大脑目录，一切走 `/api/dsh-agent-brain/*`：
 
-`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` · `projection` · `client-log`
+`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` · `projection` · `dream-plan` · `dream` · `client-log`
 
 统一信封：`{ ok: true, value }` 或 `{ ok: false, error: { code, message } }`。
 
@@ -161,7 +193,7 @@ npm run watch   # 宿主半边和浏览器半边都热重建
 - **M0（已完成）**：大脑目录 + git、SQLite 库、会话绑定、强制注入、写入 guard、注入账本、右栏面板、输入栏药丸。
 - **M1（已完成）**：双通道注入（提示词 section + required context）、来源水印、接管检测与上报。
 - **M2（已完成）**：海马——磁盘上的记忆卡片、`propose_memory` 工具、人工审批队列、`recall_memory` 工具，以及模型无法伪造的出处规则。
-- **M3**：做梦——压缩触发、夜间触发、隔离 worktree，让巩固不碰活动会话。
+- **M3（已完成）**：做梦——一条确定性的遗忘流程，跑在独立 worktree 里，把久未使用的记忆移出投影，其余的合并、压缩、补名都只作提议。
 - **M4**：激活策略——模型什么时候该去查，投影长什么样。
 
 ## License
