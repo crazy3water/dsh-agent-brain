@@ -58,6 +58,25 @@ refusal is written to the ledger.
 > commands can still reach a brain directory through the shell. That gap is
 > closed by narrowing the sandbox, not by pretending the guard covers it.
 
+## Where this sits
+
+The memory-hierarchy shape is not new. [Letta's MemFS](https://docs.letta.com/concepts/memfs)
+and [Hermes' persistent memory](https://hermesagent.com/docs/user-guide/features/memory)
+both put a bounded, always-injected layer in front of a larger store — and both
+let the agent own its own memory.
+
+`dsh-agent-brain` keeps the validated shapes and changes three things:
+
+- **The constitution is human-owned.** The model may *propose* a memory; a human
+  approves it. In both products above, the agent decides what it keeps.
+- **The brain attaches to a session, not to an agent.** Any session can bind
+  any brain, and several brains can coexist on one machine.
+- **Every memory carries its origin** — session, message range, timestamp — so
+  you can walk back to the sentence it came from.
+
+The full reasoning, the target layout, the write contract and the roadmap are
+in [docs/design.md](docs/design.md).
+
 ## Install
 
 ```bash

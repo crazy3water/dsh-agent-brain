@@ -5,6 +5,11 @@ the bytes end up, how a session acquires an identity, and why the injected
 prefix stays byte-identical. For installation and daily use, see the
 [README](../README.md).
 
+> This document describes what the plugin does **today** — the cortex: one
+> identity file, one binding, one forced injection, one guard. The target
+> shape (hippocampus, approval queue, dreaming) is specified in
+> [design.md](design.md).
+
 ## Contents
 
 - [Design goals](#design-goals)

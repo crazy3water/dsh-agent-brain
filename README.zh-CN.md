@@ -39,6 +39,18 @@ dsh-agent-brain 换了个位置：**身份不该是模型推断出来的东西�
 
 > 已知边界：当前 guard 不覆盖 `bash`。能跑 shell 的模型仍可绕道写文件。这个缺口靠收窄沙箱来关，不是靠假装 guard 覆盖了它。
 
+## 我们在哪
+
+记忆分层这个形态不新。[Letta 的 MemFS](https://docs.letta.com/concepts/memfs) 与 [Hermes 的持久记忆](https://hermesagent.com/docs/user-guide/features/memory) 都是"前面一层有上限的常驻内容，后面挂一个大仓库"——而且两家都让智能体当自己记忆的主人。
+
+dsh-agent-brain 保留被验证的形态，改三件事：
+
+- **宪法归人。** 模型只能*提议*记住，人来批。上面两家都是智能体自己说了算。
+- **大脑挂会话，不挂智能体。** 任意会话可绑任意脑，一台机器上可并存多个脑。
+- **每条记忆带出处**——会话、消息区间、时间戳——能一路走回它来自的那句话。
+
+完整论证、目标目录、入脑契约和路线图见 [docs/design.zh.md](docs/design.zh.md)。
+
 ## 安装
 
 ```bash
