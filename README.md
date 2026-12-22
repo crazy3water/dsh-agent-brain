@@ -178,12 +178,43 @@ The brain does not wait to be asked. Two moments are enough:
 The clock belongs to the host, never to the model: the model is never asked
 to decide that it is time to forget. One long conversation cannot start a
 dozen dreams — two dreams of the same brain are an hour apart at the very
-least — and the nightly dream never opens a session, so it costs no tokens
-and shows up nowhere in the session list.
+least — and the nightly dream never opens a session, so it shows up nowhere
+in the session list. The rules cost nothing; only the second layer below
+spends tokens, and only when you ask it to.
 
 Set the hour with `dreamHour` in the plugin configuration, switch the nightly
 dream off with `dreamNightly: false`, and switch the compaction dream off
 with `dreamOnCompaction: false`.
+
+### The second layer: what a model can see
+
+The rules above can count. They know the clock, the length of a body and the
+words two memories share — but they do not know that two memories with
+different titles are the same fact:
+
+> "the npm package is called dsh-agent-brain"
+> "the name we publish under was changed to dsh-agent-brain"
+
+So the brain can ask a model, once per dream, about the pairs it could not
+place. The model **proposes**; it never decides. Every proposal it writes
+lands in the same approval queue as everything else, and the memory it is
+about is not touched until you keep it.
+
+The layer is **off by default**. A model is a bill, and the bill has a name
+on it:
+
+```yaml
+dreamConsolidate: true       # ask the model
+dreamModel: 'your-model-id'  # which one
+dreamProvider: 'your-route'  # which provider (optional)
+dreamMaxPairs: 8             # how many pairs are shown at most
+```
+
+The call does not open a session: it goes through the harness's own model
+service, so a 3 a.m. dream never appears in your session list. The answer is
+checked before it is believed — a proposal about a memory that was not on the
+table, or of a kind that does not exist, is dropped and reported. If the
+model cannot be reached, the rules dream alone and the night says so.
 
 ## What it looks like on disk
 
@@ -271,7 +302,10 @@ refreshed; a change in `lib/index.js` needs `dsh web` restarted.
   model cannot forge.
 - **M3 (done)**: dreaming — a deterministic forgetting pass that runs in its
   own worktree, takes stale memories out of the projection, and proposes
-  merges, compressions and new names for the rest.
+  merges, compressions and new names for the rest. The brain dreams by
+  itself: every night, and whenever a bound conversation is compacted. A
+  second layer can ask a model about the pairs the rules could not place;
+  the model proposes, a human decides.
 - **M4**: activation — when the model should go looking, and what a projection
   looks like.
 

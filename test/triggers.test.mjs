@@ -119,6 +119,7 @@ test('the brain dreams at night without anybody asking', async () => {
 
       // The night comes.
       timers[0].callback()
+      await triggers.pending()
 
       assert.equal(dreams().length, 1, 'the brain was dreamed over')
       assert.equal(timers.length, 2, 'the next night is armed again')
@@ -146,13 +147,14 @@ test('the nightly dream can be switched off', async () => {
 
 test('a compaction makes the brain of that session dream', async () => {
   await withBrain(
-    async ({ emitSessionEvent, dreams }) => {
+    async ({ emitSessionEvent, dreams, triggers }) => {
       assert.equal(dreams().length, 0)
 
       emitSessionEvent({ id: 'session-1' }, { type: 'compaction/summary' })
       // The dream runs after the event, so that the compaction is not slowed
       // down by a few git commands.
       await new Promise((resolve) => setImmediate(resolve))
+      await triggers.pending()
 
       assert.equal(dreams().length, 1, 'the brain of the compacted session dreamed')
     },
@@ -162,9 +164,10 @@ test('a compaction makes the brain of that session dream', async () => {
 
 test('the compaction of a session without a brain dreams nothing', async () => {
   await withBrain(
-    async ({ emitSessionEvent, dreams }) => {
+    async ({ emitSessionEvent, dreams, triggers }) => {
       emitSessionEvent({ id: 'session-without-brain' }, { type: 'compaction/summary' })
       await new Promise((resolve) => setImmediate(resolve))
+      await triggers.pending()
       assert.equal(dreams().length, 0)
     },
     { nightly: false, bound: false },
@@ -173,13 +176,16 @@ test('the compaction of a session without a brain dreams nothing', async () => {
 
 test('one long conversation cannot start a dozen dreams', async () => {
   await withBrain(
-    async ({ emitSessionEvent, dreams }) => {
+    async ({ emitSessionEvent, dreams, triggers }) => {
       emitSessionEvent({ id: 'session-1' }, { type: 'compaction/summary' })
       await new Promise((resolve) => setImmediate(resolve))
+      await triggers.pending()
       emitSessionEvent({ id: 'session-1' }, { type: 'compaction/summary' })
       await new Promise((resolve) => setImmediate(resolve))
+      await triggers.pending()
       emitSessionEvent({ id: 'session-1' }, { type: 'compaction/summary' })
       await new Promise((resolve) => setImmediate(resolve))
+      await triggers.pending()
 
       assert.equal(dreams().length, 1, 'only the first compaction dreams')
     },
@@ -189,7 +195,7 @@ test('one long conversation cannot start a dozen dreams', async () => {
 
 test('other session events do not make the brain dream', async () => {
   await withBrain(
-    async ({ emitSessionEvent, dreams }) => {
+    async ({ emitSessionEvent, dreams, triggers }) => {
       emitSessionEvent({ id: 'session-1' }, { type: 'user/message' })
       emitSessionEvent({ id: 'session-1' }, { type: 'assistant/message' })
       await new Promise((resolve) => setImmediate(resolve))

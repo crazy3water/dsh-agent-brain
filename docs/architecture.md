@@ -522,11 +522,13 @@ them is the model's:
 
 Two decisions make this safe.
 
-**The dream never opens a session.** An LLM-assisted dream would need a
-session, a model call and a visible conversation at three in the morning.
-The deterministic pass needs none of them: it reads the cards, compares them
-against the clock and writes the result. A nightly dream therefore costs no
-tokens and leaves no trace in the session list.
+**The dream never opens a session.** A dream that needed a conversation would
+put a visible chat in the session list at three in the morning, and would cost
+tokens every night for every brain. The deterministic pass needs none of it:
+it reads the cards, compares them against the clock and writes the result.
+The optional model layer (below) also opens no session — it calls the
+harness's model service directly — but it does cost tokens, and only when it
+is switched on.
 
 **The clock is the host's.** The model is never asked whether it is time to
 forget — a model that may decide to forget is a model that may forget what
@@ -538,6 +540,49 @@ Two dreams of the same brain are at least an hour apart
 dreams. The nightly trigger re-arms itself after every run, counting from the
 moment it woke up, so a dream that runs late does not push the next one to
 the minute.
+
+### The second layer of the dream
+
+The rules above can count: the clock, the length of a body, the words two
+memories share. They cannot know that two memories with different titles are
+the same fact. `src/host/dreaming/consolidate.ts` closes that gap in three
+steps.
+
+**Pick the pairs the rules could not place.** `selectConsolidationCandidates`
+scores every pair of memories of the same type by shared tokens, shared
+aliases and title similarity. A pair that scores high enough to be the same
+thing is not a question for the model — the rules decide it. What is left are
+the pairs that *might* be the same thing: enough overlap to be worth a
+question, not enough to answer it.
+
+**Ask the model once.** `buildConsolidationPrompt` writes one question — the
+two cards in full, why they were paired, and a closed list of answers
+(`merge`, `split`, `retitle`, `keep-both`, `alias-gap`) with the rule that
+the model may only propose. `src/host/dreaming/model.ts` sends it through
+`ctx.llm.stream` with `temperature: 0` and `maxTokens:
+DEFAULT_DREAM_MAX_TOKENS`, without a session.
+
+**Check the answer before believing it.** `parseConsolidationReply` accepts
+JSON out of plain text, out of a fenced block, or out of a reply that has
+prose around it. `validateProposal` then drops anything that names a card
+that was not on the table, a kind that does not exist, or a proposal with no
+reason attached — each rejection is reported in the notes rather than
+silently dropped.
+
+What comes out is a **proposal**, exactly like a proposal the model made
+during a conversation: it waits in the approval queue, and the memory it is
+about is not touched until a human keeps it. The layer never writes to
+`memory/` itself.
+
+| Setting | Meaning |
+| --- | --- |
+| `dreamConsolidate` | off by default; `true` asks the model |
+| `dreamModel` | the model id — without it the layer stays off, loudly |
+| `dreamProvider` | the provider route; defaults to the first registered one |
+| `dreamMaxPairs` | how many pairs are shown to the model at once (default 8) |
+
+If the model cannot be reached, the dream still happens: the rules do the
+work alone and the night says so in its notes.
 
 ## The IPC surface
 
@@ -596,7 +641,9 @@ src/
 │   ├── dreaming/
 │   │   ├── pass.ts       the rules: what a dream would change
 │   │   ├── run.ts        the worktree: how a dream reaches the live brain
-│   │   └── triggers.ts   the clocks: the night and the compaction
+│   │   ├── triggers.ts   the clocks: the night and the compaction
+│   │   ├── consolidate.ts the second layer: the pairs the rules cannot place
+│   │   └── model.ts      the one question the model is allowed to answer
 │   ├── coordinates.ts    the session coordinates that make a source provable
 │   ├── memory-tools.ts   recall_memory and propose_memory
 │   ├── ipc.ts            the /api/dsh-agent-brain/* routes and the envelope

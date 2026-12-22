@@ -40,8 +40,21 @@ import {
 } from '../card'
 import { listCards } from '../cards'
 
-/** What a dreaming pass found. */
-export type DreamFindingKind = 'stale' | 'conflict' | 'oversized' | 'alias-gap'
+/**
+ * What a dreaming pass found.
+ *
+ * The first four are decided by the rules. The last three are decided by the
+ * model, in the second layer of the dream (`consolidate.ts`): they say what
+ * the model thought of two memories that the rules could not place.
+ */
+export type DreamFindingKind =
+  | 'stale'
+  | 'conflict'
+  | 'oversized'
+  | 'alias-gap'
+  | 'merge'
+  | 'supersede'
+  | 'expand'
 
 /** One thing the pass noticed. */
 export interface DreamFinding {
@@ -313,7 +326,7 @@ export function keywords(text: string): string[] {
 }
 
 /** The name of a card, without the punctuation and the case that hide a clash. */
-function normalizeTitle(title: string): string {
+export function normalizeTitle(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9一-龥]+/g, '').trim()
 }
 

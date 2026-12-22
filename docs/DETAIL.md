@@ -106,10 +106,30 @@ so a session reading the brain never catches it half-dreamed.
 
 You do not have to press the button. The brain also dreams **every night**
 (three o'clock by default) and whenever a conversation of yours grows long
-enough to be compacted. Those dreams are free: they open no session, they cost
-no tokens, and they do not show up in your session list. If you would rather
-the brain only forgot when you tell it to, set `dreamNightly: false` and
-`dreamOnCompaction: false` in the plugin configuration.
+enough to be compacted. Those dreams open no session and do not show up in
+your session list. The rules themselves are free; if you switch on the
+optional second layer, that part costs tokens (see below). If you would
+rather the brain only forgot when you tell it to, set `dreamNightly: false`
+and `dreamOnCompaction: false` in the plugin configuration.
+
+### The optional second layer
+
+The rules can count — the clock, the length of a body, the words two memories
+share — but they cannot know that two memories with different titles are the
+same fact. The second layer asks a model about exactly those pairs:
+
+```yaml
+dreamConsolidate: true       # ask the model
+dreamModel: 'your-model-id'  # which model — without it, nothing happens
+dreamProvider: 'your-route'  # which provider (optional)
+dreamMaxPairs: 8             # how many pairs at a time
+```
+
+The model **proposes**; a human still decides. Every answer it gives lands
+in the same approval queue as everything else, and the memory it is about is
+not touched until you keep it. The answer is checked before it is believed —
+a proposal about a card that was not on the table is dropped. If the model
+cannot be reached, the rules dream alone.
 
 ## Where your data lives
 

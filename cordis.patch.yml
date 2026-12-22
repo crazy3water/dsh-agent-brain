@@ -11,6 +11,10 @@
 # The dreaming pass runs on the host's clock: every night at `dreamHour`, and
 # whenever a bound conversation is compacted. Set `dreamNightly: false` or
 # `dreamOnCompaction: false` to let the brain forget only when it is told to.
+#
+# The second layer of the dream — the one that asks a model what the rules
+# cannot see — is off until `dreamConsolidate: true` *and* a `dreamModel` are
+# set. It costs tokens, so it is switched on deliberately.
 - insert:
     - id: brain
       name: 'dsh-agent-brain'
@@ -18,3 +22,7 @@
         dreamHour: 3
         dreamNightly: true
         dreamOnCompaction: true
+        dreamConsolidate: false
+        dreamModel: ''
+        dreamProvider: ''
+        dreamMaxPairs: 8

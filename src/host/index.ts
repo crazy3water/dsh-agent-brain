@@ -17,14 +17,23 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session'
 import { SessionCoordinates } from './coordinates'
+import {
+  buildConsolidationPrompt,
+  consolidationAmendments,
+  parseConsolidationReply,
+  selectConsolidationCandidates,
+} from './dreaming/consolidate'
+import { askDreamModel } from './dreaming/model'
 import { openDatabase } from './db'
 import { registerDreamTriggers } from './dreaming/triggers'
 import { registerIpcRoutes } from './ipc'
 import { installBrainInjection, registerBrainGuard } from './inject'
 import { BrainLibrary } from './library'
+import type { ConsolidationOutcome } from './library'
 import { registerMemoryTools } from './memory-tools'
 import { databasePath, resolveAgentsHome } from './paths'
 import { BrainStore } from './store'
+import type { MemoryCard } from './card'
 
 /** Plugin identity inside the harness. */
 export const name = 'dsh-agent-brain'
@@ -78,6 +87,39 @@ export interface Config {
    * consolidate.
    */
   dreamOnCompaction?: boolean
+  /**
+   * Ask a model what the rules cannot see.
+   *
+   * The rules know the clock, the length of a body and the name of a card.
+   * They cannot tell that two memories with different titles are the same
+   * thing. This switch turns on the second layer of the dream: the model is
+   * shown the pairs the rules could not place, and everything it says lands
+   * in the approval queue as a proposal.
+   *
+   * Default false. The second layer costs tokens, and a brain that spends
+   * money without being told to is a brain nobody trusts.
+   */
+  dreamConsolidate?: boolean
+  /**
+   * The model the dream talks to.
+   *
+   * There is no default: a model is a bill, and the bill has a name on it.
+   * Without this, the second layer stays off.
+   */
+  dreamModel?: string
+  /**
+   * The provider route the dream talks to.
+   *
+   * Defaults to the first route the harness has registered.
+   */
+  dreamProvider?: string
+  /**
+   * How many pairs of memories are shown to the model at most.
+   *
+   * Default 8. The model is expensive, and a night of dreaming should not
+   * turn into a reading exercise.
+   */
+  dreamMaxPairs?: number
 }
 
 /**
@@ -98,6 +140,57 @@ function warn(ctx: Context, message: string, detail?: string): void {
     else ctx.logger?.warn?.(`dsh-agent-brain: ${message}`, detail)
   } catch {
     // A logger that throws is not worth a second failure.
+  }
+}
+
+/**
+ * Build the second layer of the dream.
+ *
+ * The model is asked one question per dream: of these pairs of memories, which
+ * are the same thing? Everything it answers is a proposal, and every proposal
+ * waits in the same queue as the ones the rules made.
+ *
+ * The layer is off unless it is asked for *and* a model is named: a brain
+ * that spends money without being told to is a brain nobody trusts.
+ */
+function buildConsolidator(
+  ctx: Context,
+  config?: Config,
+): ((cards: MemoryCard[]) => Promise<ConsolidationOutcome>) | undefined {
+  if (config?.dreamConsolidate !== true) return undefined
+  const model = typeof config.dreamModel === 'string' ? config.dreamModel.trim() : ''
+  if (!model) {
+    ctx.logger?.warn?.(
+      'dsh-agent-brain: the second layer of the dream is on, but no model was named, so it stays off.',
+    )
+    return undefined
+  }
+  const provider = typeof config.dreamProvider === 'string' ? config.dreamProvider.trim() : undefined
+  const maxPairs =
+    typeof config.dreamMaxPairs === 'number' && config.dreamMaxPairs > 0
+      ? Math.floor(config.dreamMaxPairs)
+      : undefined
+
+  return async (cards: MemoryCard[]): Promise<ConsolidationOutcome> => {
+    const candidates = selectConsolidationCandidates(cards, { maxPairs })
+    if (candidates.length === 0) {
+      return {
+        amendments: [],
+        notes: ['There was nothing the rules could not decide, so no model was asked.'],
+      }
+    }
+    const prompt = buildConsolidationPrompt(candidates)
+    const answer = await askDreamModel(ctx, { provider, model }, prompt)
+    const result = parseConsolidationReply(answer.text, candidates)
+    const amendments = consolidationAmendments(result, candidates)
+    const notes = [
+      `The model was asked about ${candidates.length} pair(s) of memories and proposed ${amendments.length}.`,
+    ]
+    for (const rejection of result.rejected.slice(0, 5)) notes.push(rejection)
+    if (result.rejected.length > 5) {
+      notes.push(`...and ${result.rejected.length - 5} more proposal(s) were dropped.`)
+    }
+    return { amendments, notes }
   }
 }
 
@@ -132,6 +225,7 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
         ctx.logger?.warn?.(`dsh-agent-brain: ${message}`)
       },
     },
+    consolidate: buildConsolidator(ctx, config),
   })
 
   /** The injection installed for each live agent. */
@@ -336,6 +430,26 @@ export type {
 } from './dreaming/pass'
 export { runDreaming } from './dreaming/run'
 export type { DreamResult, DreamRunOptions } from './dreaming/run'
+export {
+  CONSOLIDATION_SYSTEM_PROMPT,
+  DEFAULT_MAX_PAIRS,
+  DEFAULT_MIN_SCORE,
+  buildConsolidationPrompt,
+  consolidationAmendments,
+  parseConsolidationReply,
+  scorePair,
+  selectConsolidationCandidates,
+  tokenize,
+} from './dreaming/consolidate'
+export type {
+  ConsolidationCandidate,
+  ConsolidationKind,
+  ConsolidationOptions,
+  ConsolidationProposal,
+  ConsolidationResult,
+} from './dreaming/consolidate'
+export { DEFAULT_DREAM_MAX_TOKENS, askDreamModel } from './dreaming/model'
+export type { DreamModelAnswer, DreamModelConfig } from './dreaming/model'
 export { DEFAULT_DREAM_HOUR, msUntilNextHour, registerDreamTriggers } from './dreaming/triggers'
 export type { DreamTrigger, DreamTriggerOptions } from './dreaming/triggers'
 export { registerMemoryTools } from './memory-tools'

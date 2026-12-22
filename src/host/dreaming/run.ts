@@ -21,6 +21,7 @@ import {
   type DreamFinding,
   type DreamOptions,
   type DreamPlan,
+  type DreamAmendmentPlan,
   dreamSource,
   planDreaming,
 } from './pass'
@@ -47,6 +48,16 @@ export interface DreamRunOptions extends DreamOptions {
   branch?: string
   /** Who is credited with the commit. Defaults to `dreaming`. */
   author?: string
+  /**
+   * Amendments that did not come from the rules.
+   *
+   * The second layer of the dream — the model — hands its amendments over
+   * here, so they are drafted in the same worktree and committed in the same
+   * commit as everything else. A proposal the model wrote and a proposal the
+   * rules wrote are the same kind of thing: a note about a memory, waiting
+   * for a human.
+   */
+  amendments?: DreamAmendmentPlan[]
 }
 
 /**
@@ -59,6 +70,18 @@ export interface DreamRunOptions extends DreamOptions {
  */
 export function runDreaming(root: string, options: DreamRunOptions = {}): DreamResult {
   const plan = planDreaming(root, options)
+  // The amendments the model wrote join the ones the rules wrote. The rules
+  // own the first four kinds; the model owns the last three; the queue does
+  // not care who wrote what.
+  for (const amendment of options.amendments ?? []) {
+    if (plan.amendments.some((existing) => existing.id === amendment.id)) continue
+    plan.amendments.push(amendment)
+    plan.findings.push({
+      kind: amendment.kind,
+      cardId: amendment.target,
+      detail: amendment.rationale,
+    })
+  }
   const result: DreamResult = {
     demoted: [],
     proposed: [],

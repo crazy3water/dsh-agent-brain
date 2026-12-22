@@ -40,7 +40,7 @@ import {
 import { type CardSource, type MemoryCard, type ProposalInput, makeCardId } from './card'
 import { CardError } from './card-error'
 import { planDreaming } from './dreaming/pass'
-import type { DreamPlan } from './dreaming/pass'
+import type { DreamAmendmentPlan, DreamPlan } from './dreaming/pass'
 import { runDreaming } from './dreaming/run'
 import { brainsRoot } from './paths'
 import type { BrainStore } from './store'
@@ -51,6 +51,24 @@ export interface BrainLibraryOptions {
   readonly root?: string
   /** Logger for warnings that must not stop the plugin. */
   readonly logger?: { warn?: (message: string) => void; info?: (message: string) => void }
+  /**
+   * Ask a model what the rules cannot see.
+   *
+   * The rules know the clock, the length of a body and the name of a card.
+   * They do not know what a fact is, so they cannot tell that two memories
+   * with different titles are the same thing. This is where the model is
+   * asked, and everything it answers is a proposal — the same kind of
+   * proposal the rules make, waiting in the same queue.
+   */
+  readonly consolidate?: (cards: MemoryCard[]) => Promise<ConsolidationOutcome>
+}
+
+/** What the model was asked, and what it said. */
+export interface ConsolidationOutcome {
+  /** The amendments the model proposed. */
+  readonly amendments: DreamAmendmentPlan[]
+  /** Notes about what happened, shown to whoever ran the dream. */
+  readonly notes: readonly string[]
 }
 
 /**
@@ -338,11 +356,31 @@ export class BrainLibrary {
    * result, so a session that is reading the brain never sees it half-dreamed.
    * What the pass forgets, it forgets on its own; what it would change, it
    * only proposes.
+   *
+   * When a model is configured, it is asked first: the rules plan what they
+   * can see, and the model plans what they cannot. Both sets of proposals
+   * land in the same commit and wait in the same queue.
    */
-  dream(brainId: string): WireDreamResult {
+  async dream(brainId: string): Promise<WireDreamResult> {
     const brain = this.store.getBrain(brainId)
     if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${brainId} does not exist`)
-    const result = runDreaming(brain.root)
+
+    const notes: string[] = []
+    let amendments: DreamAmendmentPlan[] = []
+    if (this.options.consolidate) {
+      try {
+        const outcome = await this.options.consolidate(listCards(brain.root, 'memory'))
+        amendments = [...outcome.amendments]
+        notes.push(...outcome.notes)
+      } catch (error) {
+        const message = (error as Error)?.message ?? String(error)
+        notes.push(`The model could not be asked, so the rules had the brain to themselves: ${message}`)
+        this.options.logger?.warn?.(`dsh-agent-brain: the model could not be asked: ${message}`)
+      }
+    }
+
+    const result = runDreaming(brain.root, { amendments })
+    result.notes.push(...notes)
     this.store.appendAudit({
       kind: 'memory.dreamed',
       brainId,
@@ -351,6 +389,7 @@ export class BrainLibrary {
         demoted: result.demoted,
         proposed: result.proposed,
         committed: result.committed,
+        modelProposals: amendments.length,
       }),
     })
     const plan = this.toWirePlan(result.plan)

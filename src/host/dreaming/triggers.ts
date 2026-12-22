@@ -51,11 +51,18 @@ export interface DreamTriggerOptions {
 /** The triggers of one plugin instance. */
 export interface DreamTrigger {
   /** Dream over one brain right now. */
-  dream(brainId: string): WireDreamResult | undefined
+  dream(brainId: string): Promise<WireDreamResult | undefined>
   /** Dream over every brain right now. */
-  dreamAll(): WireDreamResult[]
+  dreamAll(): Promise<WireDreamResult[]>
   /** When the next nightly dream is due, as a timestamp. */
   nextNight(): number | undefined
+  /**
+   * Wait for the dream that is running right now.
+   *
+   * The night is not a moment that waits, so a test — or an observer — can ask
+   * when the dust has settled.
+   */
+  pending(): Promise<void>
   /** Stop the triggers. */
   dispose(): void
 }
@@ -121,18 +128,38 @@ export function registerDreamTriggers(
   let nextNightAt: number | undefined
   let disposed = false
 
+  /** The dream that is running right now, if any. */
+  let running: Promise<void> = Promise.resolve()
+
+  /**
+   * Remember a dream in flight, so that anyone who asks can wait for it.
+   *
+   * The promise is kept in a settled shape: a dream that fails is a note, not
+   * a crash, and the waiting must not throw.
+   */
+  const track = (work: Promise<unknown>): void => {
+    running = work.then(
+      () => undefined,
+      () => undefined,
+    )
+  }
+
   const log = options.logger
 
   /**
    * Dream over one brain, unless it was dreamed too recently.
+   *
+   * The dream may ask a model what the rules cannot see, so it is a promise:
+   * the caller waits for the answer, and a failure is a note rather than a
+   * broken dream.
    */
-  const dream = (brainId: string, force = false): WireDreamResult | undefined => {
+  const dream = async (brainId: string, force = false): Promise<WireDreamResult | undefined> => {
     if (disposed) return undefined
     const now = Date.now()
     const previous = lastDream.get(brainId)
     if (!force && previous !== undefined && now - previous < minInterval) return undefined
     try {
-      const result = library.dream(brainId)
+      const result = await library.dream(brainId)
       lastDream.set(brainId, now)
       log?.info?.(
         `dsh-agent-brain: dreamed over ${brainId} — ${result.demotions.length} forgotten, ` +
@@ -156,12 +183,18 @@ export function registerDreamTriggers(
     nightlyTimer = schedule(ctx, delay, () => {
       nightlyTimer = undefined
       if (disposed) return
-      try {
-        for (const brain of library.listBrains()) dream(brain.id)
-      } catch (error) {
-        log?.warn?.(`dsh-agent-brain: the nightly dream failed: ${(error as Error)?.message ?? String(error)}`)
-      }
-      armNightly()
+      // The night is not a moment that waits: every brain is dreamed over,
+      // one after the other, and the next night is armed straight away.
+      track(
+        (async () => {
+          try {
+            for (const brain of library.listBrains()) await dream(brain.id)
+          } catch (error) {
+            log?.warn?.(`dsh-agent-brain: the nightly dream failed: ${(error as Error)?.message ?? String(error)}`)
+          }
+          armNightly()
+        })(),
+      )
     })
   }
 
@@ -179,10 +212,10 @@ export function registerDreamTriggers(
     try {
       const binding = store.getBinding(session.id)
       if (!binding) return
-      // The dream is a few git commands; it must not hold up the session that
-      // is being compacted.
+      // The dream is a few git commands and maybe one model call; it must not
+      // hold up the session that is being compacted.
       setImmediate(() => {
-        dream(binding.brainId)
+        track(dream(binding.brainId))
       })
     } catch (error) {
       log?.warn?.(`dsh-agent-brain: the compaction trigger failed: ${(error as Error)?.message ?? String(error)}`)
@@ -198,15 +231,16 @@ export function registerDreamTriggers(
 
   return {
     dream: (brainId: string) => dream(brainId, true),
-    dreamAll: () => {
+    dreamAll: async () => {
       const results: WireDreamResult[] = []
       for (const brain of library.listBrains()) {
-        const result = dream(brain.id, true)
+        const result = await dream(brain.id, true)
         if (result) results.push(result)
       }
       return results
     },
     nextNight: () => nextNightAt,
+    pending: () => running,
     dispose: () => {
       disposed = true
       try {

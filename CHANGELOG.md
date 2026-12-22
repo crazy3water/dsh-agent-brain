@@ -32,9 +32,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The brain dreams by itself** — every night at three o'clock, and whenever a
   bound conversation is compacted. The clock belongs to the host: the model is
   never asked to decide that it is time to forget. A nightly dream opens no
-  session, costs no tokens and stays out of the session list; two dreams of
-  the same brain are at least an hour apart. `dreamHour`, `dreamNightly` and
-  `dreamOnCompaction` configure it.
+  session and stays out of the session list; two dreams of the same brain are
+  at least an hour apart. `dreamHour`, `dreamNightly` and `dreamOnCompaction`
+  configure it.
+- **A second layer for the dream** — the rules can count, but they cannot know
+  that two memories with different titles are the same fact. When
+  `dreamConsolidate` is on and a `dreamModel` is named, the brain asks the
+  model once per dream about the pairs the rules could not place. The model
+  proposes and a human decides: the answer lands in the same approval queue as
+  everything else, the memory it is about is not touched until it is kept, and
+  a proposal that names a card that was not on the table is dropped. The call
+  opens no session and is off by default — a model is a bill, and the bill has
+  a name on it.
 - **A hippocampus** — a brain now has a memory layer beside its identity: a
   directory of memory cards, an index that the prompt carries, and two tools
   the model can call.
