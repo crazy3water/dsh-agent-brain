@@ -116,9 +116,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or *not carrying*, with the reason (never reached, installation failed, a
   takeover, a dead runtime-context channel, or a session that is not running).
   The live picture lives in the host; the ledger keeps the history.
+- **The brain file follows the conversation** — the frozen copy stays in the
+  system prompt, so the provider's cached prefix survives, and the runtime
+  context carries the current file. When the human edits `BRAIN.md` while a
+  session is running, the next turn of that session receives the new version in
+  an update block that says plainly that it replaces the text injected at the
+  start of the session. A file that was emptied or deleted says so instead of
+  carrying an empty body, and the ledger records `inject.updated` with the
+  path, the byte count and the time.
+- **The panel says when a brain moved under a running session** — the
+  injection list shows the time of the change, because the prompt still holds
+  the text the session started with while the runtime context carries the
+  newer one.
 
 ### Changed
 
+- **An edit to `BRAIN.md` now reaches the running session** — it used to wait
+  for the next session. The prompt's head is still frozen; the change arrives
+  through the runtime context, on the turn after the edit.
+- **The injected block says who owns the brain** — `It is maintained by a
+  human, never by you`, and the text is described as the brain as it stood
+  when the session began. The model is told that a newer version will be
+  delivered when the human changes the file.
 - **The ledger grew four kinds** — `memory.proposed`, `memory.approved`,
   `memory.rejected` and `memory.recalled` join the injection entries.
 - **Session coordinates are tracked by the plugin** — `session.snapshotEvents()`

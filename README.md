@@ -51,8 +51,10 @@ the user remembering to paste anything: the host writes it into the prompt.
 Because the text does not change during the session, the prompt prefix stays
 byte-identical and the provider's KV cache survives the turn.
 
-The same text is also registered as a *required* runtime context
-(`dsh-agent-brain:brain`). A persona preset marked `complete` replaces every
+The brain is also registered as a *required* runtime context
+(`dsh-agent-brain:brain`), and that one follows the file: it is re-rendered on
+every turn, so an edit made while the session runs reaches the model on the
+next turn without moving the prompt's head. A persona preset marked `complete` replaces every
 other prompt section, and the harness has no event for that — so the plugin
 watches the session's own log instead and writes `inject.takeover` to the
 ledger the moment the brain stops arriving. See
@@ -123,8 +125,14 @@ carries it.
 brain: two identities in one conversation is worse than none. Unbind in the
 panel, then start a new session.
 
-An edit to `BRAIN.md` takes effect in the **next** session — the current one
-injected a frozen copy. Saving the file is one git commit.
+An edit to `BRAIN.md` reaches the running session on its **next turn** — the
+head of the prompt stays frozen so the provider's cached prefix survives, and
+the new version arrives in the runtime context, which is where a changed
+snapshot is appended to the conversation. Saving the file is one git commit.
+
+The panel says that this happened: a session whose brain file moved shows the
+time of the change next to its injection, because the prompt still holds the
+text the session started with while the context carries the newer one.
 
 ### What the model can and cannot do with a memory
 
@@ -169,6 +177,10 @@ not in force.** A human can approve a memory in the middle of a
 conversation. The memory is real from that moment on, but the session did not
 start with it, so it is not part of what the model was given when the session
 began. It becomes standing knowledge in the next session.
+
+That rule is about **memories**. The brain file is a different thing: it is
+the human's own writing, so an edit reaches the model on the next turn —
+there is nobody to approve it.
 
 ### When the brain does not arrive
 
@@ -301,7 +313,7 @@ asked to think, not to be believed.
 <brain-identity>
 The brain bound to this session: writing assistant (brain id: writing-assistant-n7mz0a).
 The content below is the identity and the rules of this brain; it is a standing instruction for this session.
-It is maintained by a human; a change takes effect in the next session.
+It is maintained by a human, never by you. This is the brain as it stood when the session began; when the human changes the file, the newer version is delivered to you and replaces this text.
 The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.
 --- BEGIN BRAIN ---
 # writing assistant
@@ -313,6 +325,20 @@ The same rule holds for the memories: approved is not in force. A memory a human
 No timestamp, no session id — two sessions bound to the same brain produce
 the same prefix, which is what keeps the cache alive. `interpolate: false`,
 so `{{...}}` inside `BRAIN.md` is safe.
+
+When the human edits the file mid-session, the head keeps this text and the
+runtime context carries the new one:
+
+```text
+<brain-update>
+The brain file of this session changed: the human owner of "writing assistant" (brain id: writing-assistant-n7mz0a) edited /home/you/.agents/brain/writing-assistant-n7mz0a/BRAIN.md at 2026-12-23T13:04:11.000Z.
+The text below is the new content of the brain file. It replaces the brain text that was injected at the start of this session: where the two differ, this one is the one to follow.
+--- BEGIN BRAIN ---
+# writing assistant
+...
+--- END BRAIN ---
+</brain-update>
+```
 
 ## Layout
 

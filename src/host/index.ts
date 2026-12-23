@@ -298,6 +298,7 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
       const dispose = installBrainInjection(ctx, store, agent, {
         onInstalled: info => registry.installed(info),
         onChannelState: state => registry.observed(sessionId, state),
+        onUpdated: info => registry.updated(info.sessionId, info.changedAt),
       })
       if (dispose) {
         installed.set(agent.id, dispose)
@@ -486,6 +487,8 @@ export { BrainStore } from './store'
 export { openDatabase } from './db'
 export { registerIpcRoutes } from './ipc'
 export { installBrainInjection, registerBrainGuard, BRAIN_SECTION_NAME } from './inject'
+export { LiveBrain } from './live-brain'
+export type { LiveBrainChange, LiveBrainOptions } from './live-brain'
 export { installChannelWatcher, BRAIN_CONTEXT_NAME } from './takeover'
 export type { ChannelState, ChannelWatcher, ChannelWatcherOptions } from './takeover'
 export { InjectionRegistry } from './injections'
@@ -620,10 +623,12 @@ export {
   BRAIN_INDEX_MAX_BYTES,
   META_FILE_NAME,
   brainMarker,
+  buildBrainUpdateBlock,
   buildIndexBlock,
   buildInjectionBlock,
 } from '../shared/protocol'
 export type {
+  BrainFileState,
   WireAuditEntry,
   WireBinding,
   WireBrain,

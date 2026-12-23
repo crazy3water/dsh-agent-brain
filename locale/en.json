@@ -102,6 +102,7 @@
   "panel.injection.off": "not carrying",
   "panel.injection.session": "Session",
   "panel.injection.size": "{size} bytes",
+  "panel.injection.updated": "The brain file changed at {when}. The prompt still holds the text this session started with; the newer one arrives through the runtime context.",
   "panel.injection.since": "since {when}",
   "panel.injection.reason.install-failed": "The brain could not be installed on this session.",
   "panel.injection.reason.takeover": "Another prompt section took the brain's place.",
@@ -109,5 +110,6 @@
   "panel.injection.reason.not-running": "The session is not running, so nothing is being sent to a model.",
   "panel.injection.reason.never-installed": "The brain never reached this session.",
   "audit.inject.absent": "Brain not installed",
-  "audit.inject.repaired": "Brain repaired"
+  "audit.inject.repaired": "Brain repaired",
+  "audit.inject.updated": "Brain file changed mid-session"
 }

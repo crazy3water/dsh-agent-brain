@@ -11,9 +11,9 @@
 |---|---|
 | **大脑是一个目录** | 每个大脑是 `~/.agents/brain/<id>/`——你写的 `BRAIN.md`、放元数据的 `brain.json`、一份 `.gitignore`，外加它自己的 git 历史。拷贝目录就是拷贝大脑。 |
 | **注入是强制的** | 绑定了大脑的会话，从第一轮起就带着这个大脑的 `BRAIN.md`，作为 system prompt 里的一个 section。不靠提示词去"记得注入"。 |
-| **两条通道** | 同一段文本还会以 required 运行时上下文再送一次，所以顶掉所有 prompt section 的 persona 预设也带不走大脑。 |
+| **两条通道** | 大脑还会以 required 运行时上下文再送一次，所以顶掉所有 prompt section 的 persona 预设也带不走大脑。两条通道带的是不同时刻：section 里是会话开局时的大脑，上下文里是此刻的大脑。 |
 | **被接管会上报** | 万一大脑没进 prompt，账本会记一条 `inject.takeover`，而不是让会话悄悄没有身份地跑下去。 |
-| **按会话冻结** | 文件在会话开始时读一次。改动在下一个会话生效，绝不会插到一个正在跑的会话中间。 |
+| **头冻结，尾是活的** | system prompt 里的那份在会话开始时读一次，之后不再动，provider 缓存的前缀才活得下去。而文件一旦被改，新版本会在下一个回合经运行时上下文送到模型面前——那一层每回合重画。 |
 | **保存即一次提交** | 保存 `BRAIN.md` 会写文件并记一次 git 提交，改了什么、什么时候改的，查得到。 |
 | **模型改不了它** | `write`、`edit`、`apply_patch` 碰到大脑目录会被拒绝，拦截记录进账本。 |
 | **一个会话一个大脑** | 会话保持它开局时的那个身份。要换就在面板里解绑，然后开新会话。 |
@@ -48,7 +48,7 @@
 <brain-identity>
 The brain bound to this session: {name} (brain id: {id}).
 The content below is the identity and the rules of this brain; it is a standing instruction for this session.
-It is maintained by a human; a change takes effect in the next session.
+It is maintained by a human, never by you. This is the brain as it stood when the session began; when the human changes the file, the newer version is delivered to you and replaces this text.
 The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.
 --- BEGIN BRAIN ---
 {BRAIN.md contents}
@@ -59,6 +59,28 @@ The same rule holds for the memories: approved is not in force. A memory a human
 里面没有时间戳，也没有会话 id——所以两个绑了同一个大脑的会话，注入出来的前缀
 字节一致，服务商的提示词缓存活得下去。`interpolate: false`，所以 `BRAIN.md` 里
 写 `{{...}}` 不会炸。
+
+## 更新块长什么样
+
+人在会话进行到一半改了 `BRAIN.md`，头部留着上面那份——头一动，这个会话的缓存
+前缀就没了——新版本改走运行时上下文：
+
+```
+<brain-update>
+The brain file of this session changed: the human owner of "{name}" (brain id: {id}) edited {path} at {timestamp}.
+The text below is the new content of the brain file. It replaces the brain text that was injected at the start of this session: where the two differ, this one is the one to follow.
+--- BEGIN BRAIN ---
+{BRAIN.md contents}
+--- END BRAIN ---
+</brain-update>
+```
+
+运行时上下文每回合重画一次，只要和上一份不同，就会作为最新的一道令追加进对话，
+所以改完之后的那一回合，模型读到的新脑子就在里面。文件被清空或删掉时，块里会
+说明这件事，而不是塞一段空正文；账本里也会记一条 `inject.updated`。
+
+面板对同一件事说的是同一句话：注入列表里会标出改动的时间，以及它落在哪个会话上。
+提示词里还是会话开局时的那份，上下文里是新的那份。
 
 ## 记忆
 
@@ -153,7 +175,9 @@ SQLite 只是一本索引：谁存在、哪个会话绑了哪个大脑、发生�
 
 - **guard 不覆盖 `bash`。** 能跑 shell 的模型仍然可以从命令行绕进大脑目录。
   这个缺口靠收窄沙箱来关，不是靠假装 guard 覆盖了它。
-- **注入是冻结的。** 会话进行中改的 `BRAIN.md`，要到下一个会话才进得去。
+- **提示词的头是冻结的。** 会话进行中改的 `BRAIN.md` 不会挪动 system prompt——
+  挪动一次，这个会话的缓存前缀就没了。它改走运行时上下文：下一个回合，
+  以一块「更新块」的形式送达，并明说它顶掉了开头那份。
 - **一个会话只有一个大脑。** 会话中途换大脑会让这一段对话同时有两个身份，
   所以换绑定的方式是开新会话。
 - **`BRAIN.md` 有体积上限。** 超限的文件保存时被拒绝，而不是悄悄截断——

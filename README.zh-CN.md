@@ -37,7 +37,7 @@ dsh-agent-brain 换了个位置：**身份不该是模型推断出来的东西�
 **2. 注入是强制的，且字节稳定。**
 会话一旦绑定大脑，`BRAIN.md` 在会话开始时读一次，冻结成 system prompt 的一个 section（`dsh-agent-brain:identity`）。不是靠提示词"记得注入"，是宿主直接写进 prompt。因为整个会话期间这段文本不变，前缀字节一致，服务商的 KV 缓存不会每轮失效。
 
-同一段文本还会注册成一条 *required* 的运行时上下文（`dsh-agent-brain:brain`）。persona 预设里勾了 `complete` 时会顶掉所有其他 prompt section，而 harness 不会为这件事发任何事件——所以插件改为盯会话自己的日志，一旦大脑不再到达，就往账本写一条 `inject.takeover`。见 [docs/architecture.md](docs/architecture.md#two-channels-and-the-watcher-that-notices-when-one-is-taken-away)。
+大脑还会注册成一条 *required* 的运行时上下文（`dsh-agent-brain:brain`），而这一条是跟着文件走的：它每回合重画，所以会话进行中改的文件，不用挪动提示词的头，下个回合就能送到模型面前。persona 预设里勾了 `complete` 时会顶掉所有其他 prompt section，而 harness 不会为这件事发任何事件——所以插件改为盯会话自己的日志，一旦大脑不再到达，就往账本写一条 `inject.takeover`。见 [docs/architecture.md](docs/architecture.md#two-channels-and-the-watcher-that-notices-when-one-is-taken-away)。
 
 **3. 模型不能改写自己的宪法。**
 `write` / `edit` / `apply_patch` 三个工具在触碰大脑目录时会被 guard 拦下，并返回一句人话：*大脑资产由人维护，请把修改建议交给用户。* 拦截会进账本。
@@ -81,7 +81,9 @@ dsh plugin --profile web add /path/to/dsh-agent-brain
 
 **换大脑要换会话。** 一个会话只能有一个大脑——中途换会让这一段对话同时有两个身份。面板里解除绑定后开新会话即可。
 
-`BRAIN.md` 改完从**下一个**会话生效（当前会话注入的是冻结副本）。保存即一次 git commit。
+`BRAIN.md` 改完，**下一个回合**就进得去：提示词的头部保持冻结（provider 缓存的前缀不能动），新版本走运行时上下文——那一层每回合重画，内容变了就会作为最新的一道令追加进对话。保存即一次 git commit。
+
+面板也会说这件事：大脑文件被动过的会话，注入那一行会标出改动的时间——因为提示词里还是会话开局时的那份，上下文里才是新的那份。
 
 ### 模型对记忆能做什么、不能做什么
 
@@ -105,6 +107,8 @@ dsh plugin --profile web add /path/to/dsh-agent-brain
 面板还会对每条记忆说清楚：它出自的那场对话还在不在本机。不在，就用大白话说出来——记忆本身完好，只是原话再也引不出来了。至于「查不了」的记忆，标的是**未知**，不是失窃：插件不会说自己没找过的地方丢了东西。
 
 还有一件事，面板、提示词、工具三边口径一致：**批准不等于生效。** 人在对话进行到一半时批准了一条记忆——从那一刻起它是真的，但这个会话开头时模型拿到的并不是它。它要到下个会话才是standing knowledge。
+
+这条只管**记忆**。大脑文件是另一回事：人直接改的文件，下一个回合就送到模型面前了——因为那是人自己的书写，不是谁「批准」出来的。
 
 ### 大脑没到的时候
 
@@ -189,7 +193,7 @@ dreamMaxPairs: 8             # 最多给模型看几对
 <brain-identity>
 The brain bound to this session: 写作助手 (brain id: 写作助手-n7mz0a).
 The content below is the identity and the rules of this brain; it is a standing instruction for this session.
-It is maintained by a human; a change takes effect in the next session.
+It is maintained by a human, never by you. This is the brain as it stood when the session began; when the human changes the file, the newer version is delivered to you and replaces this text.
 The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.
 --- BEGIN BRAIN ---
 # 写作助手
@@ -199,6 +203,19 @@ The same rule holds for the memories: approved is not in force. A memory a human
 ```
 
 没有时间戳、没有会话 id——两个会话的同名大脑注入出同样的前缀，缓存才活得下去。`interpolate: false`，所以大脑文件里写 `{{...}}` 不会炸。
+
+人在会话进行到一半改了文件，头部留着上面这份，新版本走运行时上下文：
+
+```text
+<brain-update>
+The brain file of this session changed: the human owner of "写作助手" (brain id: 写作助手-n7mz0a) edited /home/you/.agents/brain/写作助手-n7mz0a/BRAIN.md at 2026-12-23T13:04:11.000Z.
+The text below is the new content of the brain file. It replaces the brain text that was injected at the start of this session: where the two differ, this one is the one to follow.
+--- BEGIN BRAIN ---
+# 写作助手
+...
+--- END BRAIN ---
+</brain-update>
+```
 
 ## 目录
 

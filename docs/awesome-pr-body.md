@@ -23,8 +23,9 @@ bound to a brain carries that file as a system-prompt section from its first
 turn on — the host writes it in, it does not ask the model to remember it.
 
 The file is read once at session start and then frozen, so the injected prefix
-stays byte-identical and the provider's prompt cache survives; edits to
-`BRAIN.md` take effect in the next session, and every save is a git commit. The
+stays byte-identical and the provider's prompt cache survives; a later edit to
+`BRAIN.md` reaches the running session through the runtime context on the next
+turn, and every save is a git commit. The
 model may read a brain but not rewrite one: `write`, `edit` and `apply_patch`
 are refused when they target a brain directory, and the refusal is written to
 the ledger.

@@ -227,10 +227,18 @@ role it plays. The same text is registered a second time as a *required* runtime
 context, so that either channel can be taken away without taking the brain with
 it (see the next section). An `inject` entry with the byte count goes into the ledger.
 
-**4. Next session.** Because the text was frozen, editing `BRAIN.md` during a
-session cannot change that session. The next session bound to the same brain
-reads the file that is on disk now and freezes that. This is the same property
-that makes the prefix byte-stable, seen from the other side.
+**4. Follow the file.** The head stays frozen — editing `BRAIN.md` during a
+session must not move the system prompt, or the session loses its cached
+prefix. The *runtime context* channel is the one that follows the file: it is
+rendered fresh on every turn, so the turn after the edit carries the new
+version, wrapped in an update block that says plainly that it replaces the
+text injected at the start of the session. The ledger gets an `inject.updated`
+entry with the path, the byte count and the time.
+
+The two channels therefore answer two different questions. The head answers
+*which brain is this session*: it is stable, byte-identical across sessions,
+and cheap to cache. The tail answers *what does this brain say right now*:
+it is fresh, and it is the one that gets followed when the two disagree.
 
 A binding is immutable within a session. Switching brains mid-session would
 give the conversation two identities, so the way out is to unbind in the panel
@@ -246,10 +254,17 @@ either of them away and the brain has to survive one of them.
 | Prompt section | `scope.systemPrompt.section({ name: 'dsh-agent-brain:identity', order: HARNESS_IDENTITY + 10 })` | a preset whose persona is marked `complete` — a complete section replaces **every** other section |
 | Required runtime context | `scope.systemPrompt.context({ name: 'dsh-agent-brain:brain', order: WORKING_DIRECTORY − 10, required: true })` | a session that stops carrying a runtime context at all; a *non*-required context is dropped by `suppressRuntimeContext()`, a required one survives it |
 
-Both channels carry the same frozen text, so the brain is paid for twice per
-turn. That price is deliberate: a brain that arrives through one channel while
-the other is taken is still a brain, and a brain that arrives through neither
-is no longer an agent.
+The two channels are not the same carrier. The section carries the brain
+**as it stood when the session began**; the context carries the brain **as it
+is now**. That is why the context is the one that follows the file: the
+section must stay byte-identical or the provider's cached prefix dies, while
+the runtime context is re-rendered on every turn and a changed snapshot is
+appended to the conversation.
+
+So the brain is paid for twice per turn, and the two copies are not always the
+same text. That price is deliberate: a brain that arrives through one channel
+while the other is taken is still a brain, and a brain that arrives through
+neither is no longer an agent.
 
 The harness does not announce a takeover. There is no `preset:changed` and no
 `persona:updated` event, and the assembly waterfall is not a witness either: a
@@ -344,7 +359,7 @@ prefixes**. That is the whole point of the format:
 <brain-identity>
 本会话绑定的大脑：{name}（brain id: {id}）。
 以下内容是该大脑的身份与规矩，是本会话的常驻指令。
-它由人维护；修改它需要新建会话才会生效。
+它由人维护，绝不由你维护。这是会话开始时的大脑；人改了文件之后，新版本会送到你面前并顶掉这一段。
 --- BEGIN BRAIN ---
 {BRAIN.md contents}
 --- END BRAIN ---
@@ -353,6 +368,23 @@ prefixes**. That is the whole point of the format:
 
 The wrapper is plain text with explicit end markers because the file is
 user-written: it may contain anything, including the marker text itself.
+
+The context channel carries the same wrapper, so a reader who never sees the
+head still finds the marker. When the file changes, the wrapper is what tells
+the two apart: the head says `brain as it stood when the session began`, the
+tail says `it replaces the brain text that was injected at the start of this
+session`. The update block is a third shape, and it only ever appears in the
+tail:
+
+```
+<brain-update>
+The brain file of this session changed: the human owner of "{name}" (brain id: {id}) edited {path} at {timestamp}.
+The text below is the new content of the brain file. It replaces the brain text that was injected at the start of this session: where the two differ, this one is the one to follow.
+--- BEGIN BRAIN ---
+{BRAIN.md contents}
+--- END BRAIN ---
+</brain-update>
+```
 
 ## The guard
 

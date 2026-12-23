@@ -288,6 +288,7 @@ export class BrainLibrary {
           injected: record.healthy,
           bytes: record.bytes,
           injectedAt: record.injectedAt,
+          ...(record.updatedAt ? { updatedAt: record.updatedAt } : {}),
           ...(record.reason ? { reason: record.reason } : {}),
         }
       }

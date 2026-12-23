@@ -213,6 +213,14 @@ export interface WireInjectionStatus {
   bytes?: number
   /** When the injection was installed. */
   injectedAt?: number
+  /**
+   * When the brain file last changed under this session.
+   *
+   * The prompt keeps the text the session started with; the runtime context
+   * carries the current file. A session with this set is carrying a newer
+   * brain in its context than in its prompt.
+   */
+  updatedAt?: number
   /** Why the brain is not reaching the model, when it is not. */
   reason?: 'install-failed' | 'takeover' | 'context-lost' | 'not-running' | 'never-installed'
 }
@@ -242,6 +250,10 @@ export function brainMarker(id: string): string {
  * is user-written: it may contain anything, including the marker text itself.
  * The header carries no timestamp and no session id, so two turns of the same
  * session produce byte-identical prefixes.
+ *
+ * The wording is channel-neutral on purpose: the same block travels in the
+ * system prompt and in the runtime context, so it cannot talk about "the
+ * runtime context" without confusing itself in one of the two places.
  */
 export function buildInjectionBlock(
   brain: { id: string; name: string },
@@ -252,13 +264,81 @@ export function buildInjectionBlock(
     '<brain-identity>',
     `The brain bound to this session: ${brain.name} (${brainMarker(brain.id)}).`,
     'The content below is the identity and the rules of this brain; it is a standing instruction for this session.',
-    'It is maintained by a human; a change takes effect in the next session.',
+    'It is maintained by a human, never by you. This is the brain as it stood when the session began; when the human changes the file, the newer version is delivered to you and replaces this text.',
     'The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.',
     '--- BEGIN BRAIN ---',
     body,
     '--- END BRAIN ---',
     '</brain-identity>',
   ].join('\n')
+}
+
+/** What became of a brain file during a session. */
+export type BrainFileState =
+  /** The file has new content. */
+  | 'changed'
+  /** The file is there but empty. */
+  | 'emptied'
+  /** The file is gone. */
+  | 'missing'
+  /** The file is there, but it cannot be read. */
+  | 'unreadable'
+
+/**
+ * The block that carries a brain file that changed during the session.
+ *
+ * The system prompt is frozen for the whole session — that is what keeps the
+ * provider's cache of the prompt prefix alive — so a brain the human edits
+ * mid-session cannot reach the model through the head. The runtime context
+ * can: it is rendered fresh on every turn, and a changed snapshot is appended
+ * to the conversation as the latest word.
+ *
+ * The block therefore says two things: that the file changed, and that this
+ * text is the one to follow from now on. Without the second half the model
+ * would have two versions of its own constitution and no instruction about
+ * which one counts.
+ */
+export function buildBrainUpdateBlock(options: {
+  /** The brain's id. */
+  id: string
+  /** The brain's name. */
+  name: string
+  /** The content of the file right now; empty when it is gone. */
+  content: string
+  /** The absolute path of the file. */
+  path: string
+  /** When the file was last modified. */
+  changedAt: number
+  /** What became of the file. */
+  state: BrainFileState
+}): string {
+  const body = options.content.trim()
+  const lines = [
+    '<brain-update>',
+    `The brain file of this session changed: the human owner of "${options.name}" (${brainMarker(options.id)}) edited ${options.path} at ${new Date(options.changedAt).toISOString()}.`,
+  ]
+  if (options.state === 'changed') {
+    lines.push(
+      'The text below is the new content of the brain file. It replaces the brain text that was injected at the start of this session: where the two differ, this one is the one to follow.',
+    )
+  } else if (options.state === 'emptied') {
+    lines.push(
+      'The file is empty now. Nothing replaces the brain text that was injected at the start of this session; that text is all that is left of this brain.',
+    )
+  } else if (options.state === 'unreadable') {
+    lines.push(
+      'The file cannot be read now. Nothing replaces the brain text that was injected at the start of this session; that text is all that is left of this brain.',
+    )
+  } else {
+    lines.push(
+      'The file is gone now. Nothing replaces the brain text that was injected at the start of this session; that text is all that is left of this brain.',
+    )
+  }
+  if (body) {
+    lines.push('--- BEGIN BRAIN ---', body, '--- END BRAIN ---')
+  }
+  lines.push('</brain-update>')
+  return lines.join('\n')
 }
 
 /** How many bytes of memory index the prompt may carry. */

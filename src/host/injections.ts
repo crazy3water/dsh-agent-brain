@@ -46,6 +46,15 @@ export interface InjectionRecord {
   readonly healthy: boolean
   /** Why it is not, when it is not. */
   readonly reason?: InjectionReason
+  /**
+   * When the brain file last changed under this session.
+   *
+   * The head of the prompt keeps the text the session started with, so a
+   * session that was running when its brain was edited carries an older copy
+   * in the prompt — and a newer one in the runtime context. This is the time
+   * of that change, so the panel can say which is which.
+   */
+  readonly updatedAt?: number
 }
 
 /** What the host learns when an injection goes in. */
@@ -84,6 +93,18 @@ export class InjectionRegistry {
   /** An injection was released — the session ended, or the brain was let go. */
   released(sessionId: string): void {
     this.records.delete(sessionId)
+  }
+
+  /**
+   * The brain file changed under a running session.
+   *
+   * The session keeps the text it started with in the prompt and receives the
+   * new one through the runtime context; the panel should be able to say so.
+   */
+  updated(sessionId: string, updatedAt: number): void {
+    const record = this.records.get(sessionId)
+    if (!record) return
+    this.records.set(sessionId, { ...record, updatedAt })
   }
 
   /**

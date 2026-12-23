@@ -361,3 +361,40 @@ test('the runtime-context channel is watched as well', () => {
     assert.match(lost[0].detail, /context/)
   })
 })
+
+test('a brain edited mid-session reaches the model through the tail', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-11', brain.id)
+    const agent = fakeAgent('session-11')
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    const section = agent.sections[0]
+    const context = agent.contexts[0]
+    const head = section.text()
+
+    writeFileSync(join(brain.root, BRAIN_FILE_NAME), '# Editor\n\nSpeak plainly.\n', 'utf8')
+
+    assert.equal(section.text(), head, 'the head stays byte-identical')
+    const tail = context.text()
+    assert.match(tail, /<brain-update>/)
+    assert.match(tail, /Speak plainly\./)
+    assert.match(tail, /replaces the brain text that was injected/)
+  })
+})
+
+test('a brain edited mid-session is written to the ledger', () => {
+  withBrain(({ library, store, brain }) => {
+    library.bindSession('session-12', brain.id)
+    const agent = fakeAgent('session-12')
+    installBrainInjection({ logger: { info() {} } }, store, agent)
+
+    writeFileSync(join(brain.root, BRAIN_FILE_NAME), '# Editor\n\nSpeak plainly.\n', 'utf8')
+    agent.contexts[0].text()
+
+    const updates = store
+      .listAudit({ sessionId: 'session-12' })
+      .filter((entry) => entry.kind === 'inject.updated')
+    assert.equal(updates.length, 1, 'the change is recorded')
+    assert.match(updates[0].detail, /changed/)
+  })
+})

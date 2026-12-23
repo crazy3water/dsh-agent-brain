@@ -5,7 +5,9 @@
  *    identity file added to its system prompt. It is forced — it does not
  *    depend on the user remembering to paste anything — and it is byte-stable
  *    within a session, so the prompt prefix the provider caches is not
- *    invalidated on every turn.
+ *    invalidated on every turn. The runtime-context copy of the same brain is
+ *    the one part that follows the file: a brain the human edits mid-session
+ *    reaches the model in the turn after the edit, without moving the head.
  *
  * 2. The guard: the model may read a brain, but it may not rewrite one. The
  *    brain is the human's side of the contract; a model that edits its own
@@ -22,6 +24,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { BRAIN_FILE_NAME, brainMarker, buildIndexBlock, buildInjectionBlock } from '../shared/protocol'
 import { readBrainFile } from './brains'
 import { projectionLines } from './cards'
+import { LiveBrain } from './live-brain'
 import type { BrainStore } from './store'
 import { BRAIN_CONTEXT_NAME, installChannelWatcher } from './takeover'
 import type { ChannelState, ChannelWatcher } from './takeover'
@@ -54,6 +57,15 @@ export interface BrainInjectionHooks {
   }) => void
   /** Called whenever the liveness of the two channels changes. */
   onChannelState?: (state: ChannelState) => void
+  /** Called when the brain file changes under the running session. */
+  onUpdated?: (info: {
+    /** The session that carries the brain. */
+    sessionId: string
+    /** The brain the session carries. */
+    brainId: string
+    /** When the file was last modified. */
+    changedAt: number
+  }) => void
 }
 
 /**
@@ -72,10 +84,16 @@ interface AgentLike {
 /**
  * Install the brain injection on one agent.
  *
- * The brain file is read once, here, and the text is then frozen: a session
- * carries the brain it started with. Changing the brain file therefore takes
- * effect in the next session, not in the middle of this one — which is also
- * what makes the injected prefix byte-stable.
+ * The brain file is read once, here, and the text is then frozen for the
+ * system prompt: a session carries the brain it started with, and the prefix
+ * the provider caches stays byte-identical from turn to turn.
+ *
+ * The runtime context is the other half of the story, and it is not frozen.
+ * A human who edits the brain file in the middle of a session means it for
+ * the rest of that session, so the tail carries the current version of the
+ * file and announces it when it differs from the one the session started
+ * with. The head keeps the old text — moving the head would cost the session
+ * its cached prefix — and the update says plainly that it replaces it.
  *
  * @returns a disposer, or `undefined` when the session has no brain.
  */
@@ -108,6 +126,38 @@ export function installBrainInjection(
   const bytes = Buffer.byteLength(text, 'utf8')
   const marker = brainMarker(brain.id)
 
+  /**
+   * The brain file, watched.
+   *
+   * The watcher is what makes a mid-session edit reach the model: it compares
+   * the file with the version the session started with and hands the tail a
+   * new text when they differ.
+   */
+  const live = new LiveBrain({
+    root: brain.root,
+    brain: { id: brain.id, name: brain.name },
+    frozenContent: content,
+    frozenText: text,
+    onChange: change => {
+      try {
+        store.appendAudit({
+          kind: 'inject.updated',
+          brainId: brain.id,
+          sessionId,
+          actor: 'human',
+          detail: JSON.stringify({
+            state: change.state,
+            bytes: change.bytes,
+            changedAt: change.changedAt,
+          }),
+        })
+      } catch {
+        // A ledger that refuses an entry must not take the session down.
+      }
+      hooks.onUpdated?.({ sessionId, brainId: brain.id, changedAt: change.changedAt })
+    },
+  })
+
   let disposed = false
   let watcher: ChannelWatcher | undefined
 
@@ -136,7 +186,9 @@ export function installBrainInjection(
       // Before the working directory: the brain says who the agent is before
       // the harness says where it works.
       order: scope.systemPrompt.getContextOrder('WORKING_DIRECTORY') - 10,
-      text: () => text,
+      // Unlike the section, this text is read fresh on every turn. It is the
+      // channel that tells the model its human owner just rewrote the brain.
+      text: () => live.text(),
       interpolate: false,
       required: true,
     })

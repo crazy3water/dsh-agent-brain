@@ -102,6 +102,7 @@
   "panel.injection.off": "没有携带",
   "panel.injection.session": "会话",
   "panel.injection.size": "{size} 字节",
+  "panel.injection.updated": "大脑文件在 {when} 被改动。提示词里还是这个会话开局时的那份，新的那份走运行时上下文送达。",
   "panel.injection.since": "自 {when} 起",
   "panel.injection.reason.install-failed": "这个会话没能装上大脑。",
   "panel.injection.reason.takeover": "别的提示词段落顶掉了大脑。",
@@ -109,5 +110,6 @@
   "panel.injection.reason.not-running": "会话没有在运行，没有内容发往模型。",
   "panel.injection.reason.never-installed": "大脑从未到达这个会话。",
   "audit.inject.absent": "大脑未装上",
-  "audit.inject.repaired": "大脑已补装"
+  "audit.inject.repaired": "大脑已补装",
+  "audit.inject.updated": "会话中大脑文件被改动"
 }

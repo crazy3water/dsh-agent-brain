@@ -6,7 +6,7 @@
  * not be carrying it, and nothing else in the plugin would say so.
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -306,5 +306,36 @@ test('the watcher tells the host when the prompt drops the brain', () => {
     const [status] = library.injectionStatus()
     assert.equal(status.injected, false)
     assert.equal(status.reason, 'takeover')
+  })
+})
+
+test('a brain edited mid-session is announced to the host', () => {
+  withLibrary((library, { store, injections }) => {
+    const brain = library.createBrain({ name: 'Editor', description: '' })
+    library.bindSession('session-edited', brain.id)
+
+    const agent = fakeAgent('session-edited')
+    installBrainInjection(
+      { logger: { info() {} } },
+      store,
+      agent,
+      {
+        onInstalled: (info) => injections.installed(info),
+        onUpdated: (info) => injections.updated(info.sessionId, info.changedAt),
+      },
+    )
+
+    writeFileSync(
+      join(brain.root, 'BRAIN.md'),
+      '# Editor\n\nSpeak plainly.\n',
+      'utf8',
+    )
+    agent.contexts[0].text()
+
+    const record = injections.get('session-edited')
+    assert.ok(record.updatedAt > 0, 'the host knows the file moved')
+
+    const [status] = library.injectionStatus()
+    assert.equal(status.updatedAt, record.updatedAt)
   })
 })

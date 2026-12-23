@@ -946,6 +946,13 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
                     : ''}
                 </div>
               ) : null}
+              {row.updatedAt ? (
+                <div className="dsh-br-hint">
+                  {translate('panel.injection.updated', {
+                    when: new Date(row.updatedAt).toLocaleString(),
+                  })}
+                </div>
+              ) : null}
               {row.reason ? (
                 <div className="dsh-br-warn">
                   {translate(`panel.injection.reason.${row.reason}`)}
