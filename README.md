@@ -137,6 +137,39 @@ The prompt carries the **index** of the memories — one line each, the hottest
 first — and the model fetches the body it needs with `recall_memory`. A
 memory that is used goes hot, so it survives the next forgetting pass.
 
+### Moving a brain, and where a memory came from
+
+A brain is a directory. Everything it knows is in it: the identity file, the
+memory cards, the index, and the git history that explains how the cards got
+that way. That makes it portable — and portable things get lost.
+
+The manager in the sidebar therefore has three buttons that answer the
+questions a moved brain raises:
+
+- **Scan this machine** — the brain directory is the thing that travels, while
+  the ledger of known brains lives somewhere else entirely. A brain copied by
+  hand used to exist on disk and nowhere else, so it could not be seen, bound
+  or used. The scan reports what is on disk but unregistered, and registers it
+  on request. A brain whose directory has gone is reported as missing rather
+  than quietly disappearing.
+- **Export** — one `.tar.gz` holding the whole brain, history included. Copy it
+  anywhere; the copy is a working brain, not a snapshot of one.
+- **Import** — the other end of the same road: the archive comes back, is
+  checked to be a brain, and is registered. An import never overwrites a brain
+  that is already there.
+
+The panel also says, for every memory, whether the conversation it was taken
+from is still on this machine. When it is not, it says so in plain words: the
+memory itself is intact, but the original words cannot be quoted any more. A
+memory whose origin simply cannot be checked is marked *unknown* rather than
+accused — the plugin will not report a missing origin it has not looked for.
+
+And one thing the panel, the prompt and the tool all agree on: **approved is
+not in force.** A human can approve a memory in the middle of a
+conversation. The memory is real from that moment on, but the session did not
+start with it, so it is not part of what the model was given when the session
+began. It becomes standing knowledge in the next session.
+
 ## Dreaming
 
 A brain that only ever grows is a landfill. The dreaming pass is the part of
@@ -216,6 +249,12 @@ checked before it is believed — a proposal about a memory that was not on the
 table, or of a kind that does not exist, is dropped and reported. If the
 model cannot be reached, the rules dream alone and the night says so.
 
+A merge is checked against the two cards it claims to merge: it has to keep
+the facts of both, it may not state a fact that neither card mentions, and it
+may not quietly grow into a different memory. A proposal that fails the check
+is rejected with the reason, next to the ones the model wrote. The model is
+asked to think, not to be believed.
+
 ## What it looks like on disk
 
 | Thing | Where |
@@ -230,6 +269,7 @@ model cannot be reached, the rules dream alone and the night says so.
 The brain bound to this session: writing assistant (brain id: writing-assistant-n7mz0a).
 The content below is the identity and the rules of this brain; it is a standing instruction for this session.
 It is maintained by a human; a change takes effect in the next session.
+The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.
 --- BEGIN BRAIN ---
 # writing assistant
 ...
@@ -264,7 +304,8 @@ directory. Everything goes through `/api/dsh-agent-brain/*`:
 `state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` ·
 `bind-session` · `unbind-session` · `session-binding` · `audit` ·
 `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` ·
-`projection` · `dream-plan` · `dream` · `client-log`
+`projection` · `dream-plan` · `dream` · `client-log` ·
+`scan-brains` · `adopt-brains` · `export-brain` · `import-brain`
 
 One envelope for all of them: `{ ok: true, value }` or
 `{ ok: false, error: { code, message } }`.

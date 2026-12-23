@@ -65,7 +65,7 @@ async function withRoutes(run) {
   }
 
   try {
-    await run({ library, store, post, bound, routes })
+    await run({ library, store, post, bound, routes, directory })
   } finally {
     database.close()
     rmSync(directory, { recursive: true, force: true })
@@ -76,6 +76,7 @@ test('every route lives under the plugin prefix', async () => {
   await withRoutes(({ routes }) => {
     const paths = [...routes.keys()].sort()
     assert.deepEqual(paths, [
+      '/api/dsh-agent-brain/adopt-brains',
       '/api/dsh-agent-brain/approve-proposal',
       '/api/dsh-agent-brain/audit',
       '/api/dsh-agent-brain/bind-session',
@@ -83,12 +84,15 @@ test('every route lives under the plugin prefix', async () => {
       '/api/dsh-agent-brain/create-brain',
       '/api/dsh-agent-brain/dream',
       '/api/dsh-agent-brain/dream-plan',
+      '/api/dsh-agent-brain/export-brain',
       '/api/dsh-agent-brain/get-brain',
+      '/api/dsh-agent-brain/import-brain',
       '/api/dsh-agent-brain/list-brains',
       '/api/dsh-agent-brain/list-cards',
       '/api/dsh-agent-brain/list-proposals',
       '/api/dsh-agent-brain/projection',
       '/api/dsh-agent-brain/reject-proposal',
+      '/api/dsh-agent-brain/scan-brains',
       '/api/dsh-agent-brain/session-binding',
       '/api/dsh-agent-brain/state',
       '/api/dsh-agent-brain/unbind-session',
@@ -203,6 +207,45 @@ test('a dream for a brain that does not exist is refused', async () => {
     const plan = await post('dream-plan', { brainId: 'nope' })
     assert.equal(plan.status, 404)
     assert.equal(plan.payload.error.code, 'brain/not-found')
+  })
+})
+
+test('the moving routes scan, adopt, export and import', async () => {
+  await withRoutes(async ({ post, directory }) => {
+    const brain = (await post('create-brain', { name: 'Portable' })).payload.value.brain
+
+    const scan = await post('scan-brains', {})
+    assert.equal(scan.status, 200)
+    assert.equal(scan.payload.value.registered, 1)
+    assert.deepEqual(scan.payload.value.unregistered, [])
+    assert.deepEqual(scan.payload.value.missing, [])
+
+    const adopted = await post('adopt-brains', {})
+    assert.equal(adopted.status, 200)
+    assert.deepEqual(adopted.payload.value.registered, [])
+
+    const archive = join(directory, 'portable.tar.gz')
+    const exported = await post('export-brain', { id: brain.id, path: archive })
+    assert.equal(exported.status, 200)
+    assert.equal(exported.payload.value.path, archive)
+    assert.ok(exported.payload.value.files > 0)
+
+    // Restored under another name, it becomes a second brain.
+    const imported = await post('import-brain', { path: archive, id: 'portable-copy' })
+    assert.equal(imported.status, 200)
+    assert.equal(imported.payload.value.id, 'portable-copy')
+    assert.equal(imported.payload.value.registered, true)
+
+    const listed = await post('list-brains', {})
+    assert.equal(listed.payload.value.brains.length, 2)
+  })
+})
+
+test('an import without an archive is refused with a stable code', async () => {
+  await withRoutes(async ({ post }) => {
+    const refused = await post('import-brain', {})
+    assert.equal(refused.status, 400)
+    assert.equal(refused.payload.error.code, 'dsh-agent-brain/bad-request')
   })
 })
 

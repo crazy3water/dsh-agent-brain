@@ -46,6 +46,19 @@ export interface MemoryCard {
   lastRecalledAt: string
   body: string
   /**
+   * When a human approved this memory.
+   *
+   * Approval is not the same thing as effect: a memory approved while a
+   * session is running is not yet part of that session's standing knowledge,
+   * because the session's standing layer was written when it started. The
+   * timestamp is what lets the host say so, instead of leaving the model to
+   * believe that a memory it can fetch is a rule it has always followed.
+   *
+   * Cards written before this field existed have none: they were approved
+   * before the brain could say when.
+   */
+  approvedAt?: string
+  /**
    * Set when this card is not a memory of its own but an *amendment* of
    * another card: the fields it wants to change.
    */
@@ -107,6 +120,9 @@ export function parseCard(text: string): MemoryCard {
     body: body.trim(),
   }
 
+  const approvedAt = readString(fields.approved_at)
+  if (approvedAt) card.approvedAt = approvedAt
+
   const patchTarget = readString(fields.patch_target)
   if (patchTarget) {
     card.patchTarget = patchTarget
@@ -142,6 +158,7 @@ export function serializeCard(card: MemoryCard): string {
     `state: ${scalar(card.state)}`,
     `last_recalled_at: ${scalar(card.lastRecalledAt)}`,
   ]
+  if (card.approvedAt) lines.push(`approved_at: ${scalar(card.approvedAt)}`)
   if (card.patchTarget) {
     lines.push(`patch_target: ${scalar(card.patchTarget)}`)
     lines.push('patch:')

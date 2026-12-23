@@ -264,6 +264,45 @@ export function registerIpcRoutes(
   })
 
   /* ------------------------------------------------------------------ *
+   * Moving a brain between machines.
+   *
+   * A brain is a directory and the list of brains is a table, so the two
+   * drift apart when a directory is copied somewhere. These routes are the
+   * two halves of the fix: one asks what the disk holds that the table does
+   * not, the other writes a brain down and reads it back.
+   * ------------------------------------------------------------------ */
+
+  registerRoute(ctx, 'scan-brains', 'scan-brains', () => library.scanBrains())
+
+  registerRoute(ctx, 'adopt-brains', 'adopt-brains', () => library.adoptBrains())
+
+  registerRoute(ctx, 'export-brain', 'export-brain', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const id = requireString(input.id, 'id')
+    const target = optionalString(input.path)
+    return library.exportBrain(id, target)
+  })
+
+  registerRoute(ctx, 'import-brain', 'import-brain', (body) => {
+    const input = (body ?? {}) as Record<string, unknown>
+    const archiveBase64 = optionalString(input.archiveBase64)
+    const path = optionalString(input.path)
+    if (!archiveBase64 && !path) {
+      throw new RouteError(
+        400,
+        'dsh-agent-brain/bad-request',
+        'an import needs the path of an archive on this machine, or the archive itself',
+      )
+    }
+    return library.importBrain({
+      ...(path ? { path } : {}),
+      ...(archiveBase64 ? { archiveBase64 } : {}),
+      ...(optionalString(input.id) ? { id: String(input.id) } : {}),
+      ...(input.overwrite === true ? { overwrite: true } : {}),
+    })
+  })
+
+  /* ------------------------------------------------------------------ *
    * The dream: what the brain would forget, and what it would change.
    * ------------------------------------------------------------------ */
 

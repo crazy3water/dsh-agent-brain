@@ -32,6 +32,7 @@ import { BrainLibrary } from './library'
 import type { ConsolidationOutcome } from './library'
 import { registerMemoryTools } from './memory-tools'
 import { databasePath, resolveAgentsHome } from './paths'
+import { SessionLocator } from './provenance'
 import { BrainStore } from './store'
 import type { MemoryCard } from './card'
 
@@ -220,6 +221,10 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
   const store = new BrainStore(database.db)
   const library = new BrainLibrary(store, {
     root: resolveAgentsHome(config?.agentsHome),
+    // Where the conversations of this machine live: a card can say whether the
+    // conversation it came from is still here, or only that the machine cannot
+    // answer.
+    locator: new SessionLocator({ home: config?.home }),
     logger: {
       warn: (message: string) => {
         ctx.logger?.warn?.(`dsh-agent-brain: ${message}`)
@@ -370,6 +375,31 @@ export {
 } from './brains'
 export { databasePath, brainsRoot, resolveAgentsHome, resolveDshHome } from './paths'
 export {
+  SessionLocator,
+  decodeSessionSegment,
+  encodeSessionSegment,
+  resolveSessionRoot,
+  sourceOrigin,
+} from './provenance'
+export type {
+  CardSourceRef,
+  SessionDirectoryEntry,
+  SessionFileSystem,
+  SessionLocation,
+  SessionLocatorOptions,
+  SessionProbe,
+  SessionRootOptions,
+  SourceOrigin,
+} from './provenance'
+export { PortabilityError, discoverBrains, packBrain, readBrainMeta, restoreBrain } from './portability'
+export type {
+  DiscoveredBrain,
+  DiscoveredBrainMeta,
+  DiscoveryReport,
+  PackResult,
+  RestoreResult,
+} from './portability'
+export {
   CARD_STATES,
   CARD_TYPES,
   applyPatch,
@@ -470,8 +500,12 @@ export type {
   WireBinding,
   WireBrain,
   WireBrainDetail,
+  WireBrainExport,
+  WireBrainImport,
+  WireBrainScan,
   WireCard,
   WireDreamFinding,
   WireDreamPlan,
   WireDreamResult,
+  WireUnregisteredBrain,
 } from '../shared/protocol'

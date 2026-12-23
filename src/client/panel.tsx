@@ -20,6 +20,7 @@ import type {
   WireAuditEntry,
   WireBrain,
   WireBrainDetail,
+  WireBrainScan,
   WireCard,
   WireDreamPlan,
   WireDreamResult,
@@ -165,6 +166,9 @@ function MemorySection(props: {
                     ? ` · ${proposal.source.messages.join('–')}`
                     : ''}
                 </div>
+                {proposal.sourceState === 'missing' ? (
+                  <div className="dsh-br-warn">{translate('panel.memory.sourceMissing')}</div>
+                ) : null}
                 <div className="dsh-br-path">
                   {translate('panel.memory.verification')}: {proposal.verification}
                 </div>
@@ -224,6 +228,14 @@ function MemorySection(props: {
                   {translate('panel.memory.source')}: {card.source.session}
                   {card.source.messages.length ? ` · ${card.source.messages.join('–')}` : ''}
                 </div>
+                {card.sourceState === 'missing' ? (
+                  <div className="dsh-br-warn">{translate('panel.memory.sourceMissing')}</div>
+                ) : null}
+                {card.approvedAt ? (
+                  <div className="dsh-br-path">
+                    {translate('panel.memory.approvedAt')}: {card.approvedAt}
+                  </div>
+                ) : null}
                 <div className="dsh-br-path">
                   {translate('panel.memory.verification')}: {card.verification}
                 </div>
@@ -259,6 +271,11 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
   // The dream: what it would change, and what it changed.
   const [dreamPlan, setDreamPlan] = useState<WireDreamPlan | null>(null)
   const [dreamResult, setDreamResult] = useState<WireDreamResult | null>(null)
+  // Moving a brain between machines: what the disk holds that the library does
+  // not know, and the archive being brought in.
+  const [scan, setScan] = useState<WireBrainScan | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [importPath, setImportPath] = useState('')
 
   const version = useSyncExternalStore(
     subscribeBrainVersion,
@@ -544,7 +561,69 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
     })
   }, [memoryBrainId, mutate])
 
-  const health = useMemo(() => {    const state =
+  /**
+   * Look at what the disk holds that the library does not know.
+   *
+   * A brain is a directory, and the library is a table of directories. Copy a
+   * brain to another machine and the directory arrives complete while the row
+   * that names it does not — so the scan looks for exactly that gap.
+   */
+  const scanDisk = useCallback(() => {
+    void (async () => {
+      try {
+        const result = await api.scanBrains()
+        setScan(result)
+        setError(null)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      }
+    })()
+  }, [])
+
+  /** Register the brains that are on disk but not in the library. */
+  const adopt = useCallback(() => {
+    void mutate(async () => {
+      const result = await api.adoptBrains()
+      setNotice(
+        translate('panel.adopted', {
+          count: result.registered.length,
+          name: result.registered.map((brain) => brain.name).join(', '),
+        }),
+      )
+      setScan(null)
+    })
+  }, [mutate])
+
+  /** Write one brain down as a single archive. */
+  const exportBrain = useCallback(
+    (brain: WireBrain) => {
+      void mutate(async () => {
+        const result = await api.exportBrain(brain.id)
+        setNotice(
+          translate('panel.exported', { name: brain.name, path: result.path }),
+        )
+      })
+    },
+    [mutate],
+  )
+
+  /** Bring a brain back from an archive on this machine. */
+  const importBrain = useCallback(() => {
+    const path = importPath.trim()
+    if (!path) return
+    void mutate(async () => {
+      const result = await api.importBrain({ path })
+      setNotice(
+        translate('panel.imported', { name: result.name, count: result.files }),
+      )
+      setImporting(false)
+      setImportPath('')
+      setScan(null)
+    })
+  }, [importPath, mutate])
+
+  const health = useMemo(() => {
+    const state =
       hostUp === false
         ? translate('panel.health.off')
         : error
@@ -569,8 +648,96 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
         >
           {translate('panel.new')}
         </button>
+        <button type="button" className="dsh-br-button" disabled={busy} onClick={scanDisk}>
+          {translate('panel.action.scan')}
+        </button>
+        <button
+          type="button"
+          className="dsh-br-button"
+          disabled={busy}
+          onClick={() => setImporting((value) => !value)}
+        >
+          {translate('panel.action.import')}
+        </button>
         <span className="dsh-br-chip">{health}</span>
       </div>
+
+      {scan ? (
+        <div className="dsh-br-card">
+          <div className="dsh-br-card-head">
+            <span className="dsh-br-title">{translate('panel.scan.title')}</span>
+            <span className="dsh-br-badge">{scan.registered}</span>
+          </div>
+          {scan.unregistered.length === 0 ? (
+            <div className="dsh-br-hint">{translate('panel.scan.none')}</div>
+          ) : (
+            <>
+              <div className="dsh-br-hint">{translate('panel.scan.unregistered')}</div>
+              {scan.unregistered.map((brain) => (
+                <div className="dsh-br-path" key={brain.root}>
+                  {brain.name} · {brain.root}
+                </div>
+              ))}
+              <div className="dsh-br-actions">
+                <button
+                  type="button"
+                  className="dsh-br-button primary"
+                  disabled={busy}
+                  onClick={adopt}
+                >
+                  {translate('panel.action.adopt')}
+                </button>
+              </div>
+            </>
+          )}
+          {scan.missing.length === 0 ? null : (
+            <>
+              <div className="dsh-br-hint">{translate('panel.scan.missing')}</div>
+              {scan.missing.map((brain) => (
+                <div className="dsh-br-warn" key={brain.root}>
+                  {brain.name} · {brain.root}
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {importing ? (
+        <div className="dsh-br-card">
+          <div className="dsh-br-title">{translate('panel.import.title')}</div>
+          <div className="dsh-br-hint">{translate('panel.import.hint')}</div>
+          <label className="dsh-br-field">
+            <span>{translate('panel.import.path')}</span>
+            <input
+              value={importPath}
+              autoFocus
+              placeholder={translate('panel.import.placeholder')}
+              onChange={(event) => setImportPath(event.target.value)}
+            />
+          </label>
+          <div className="dsh-br-actions">
+            <button
+              type="button"
+              className="dsh-br-button primary"
+              disabled={busy || !importPath.trim()}
+              onClick={importBrain}
+            >
+              {translate('panel.action.import')}
+            </button>
+            <button
+              type="button"
+              className="dsh-br-button"
+              onClick={() => {
+                setImporting(false)
+                setImportPath('')
+              }}
+            >
+              {translate('panel.action.cancel')}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {notice ? <div className="dsh-br-notice">{notice}</div> : null}
       {error ? <div className="dsh-br-error">{error}</div> : null}
@@ -693,6 +860,14 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
                 onClick={() => setMemoryBrainId(brain.id)}
               >
                 {translate('panel.action.memories')}
+              </button>
+              <button
+                type="button"
+                className="dsh-br-button"
+                disabled={busy}
+                onClick={() => exportBrain(brain)}
+              >
+                {translate('panel.action.export')}
               </button>
               <button
                 type="button"

@@ -424,6 +424,67 @@ forgetting pass can tell a memory nobody ever needed from a memory that was
 needed once. Approving a proposal promotes it to `warm`: a memory that was
 just approved has been used by a human, but not by the model.
 
+## Approved is not in force
+
+A memory is approved by a human, and approval can happen *during* a session.
+Two facts then hold at once, and the plugin keeps them apart:
+
+- the memory is **real** — it is in `memory/`, it is in the index, it can be
+  recalled;
+- it is **not standing knowledge** — the session was given the brain when it
+  began, and this memory was not part of that.
+
+The standing moment of a session is written to the ledger: `inject.ts` appends
+an `inject` entry when the brain is installed, and `library.standingSince()`
+reads the newest one. A card carries `approvedAt` (set when a human approves
+it), and the tool compares the two:
+
+| `approvedAt` | In force? | What the model is told |
+| --- | --- | --- |
+| before the standing moment | yes | nothing special |
+| after the standing moment | no | "approved after this session began — it joins the standing layer in the next session" |
+| absent (a hand-written card) | yes | nothing special |
+
+The rule is stated in three places, because a rule only one of them mentions
+is a rule the model will not know: the injected block, the index header, and
+the recall output.
+
+## Where a memory came from
+
+`sourceOrigin()` answers one question about a card's source: *is the
+conversation it was taken from still on this machine?* The answer has three
+states, and the third one matters most:
+
+| State | Meaning |
+| --- | --- |
+| `local` | the session directory is here — the original words can be quoted |
+| `missing` | the sessions root is here and readable, and this session is not in it |
+| `unknown` | the root is missing or unreadable, or the card has no session |
+
+`unknown` is not `missing`. A plugin that cannot look may not accuse: it says
+it does not know, and the panel says the same. Only a real look that comes up
+empty produces `missing`.
+
+## A brain is a portable directory
+
+The brain directory holds everything — the identity file, the cards, the index,
+the git history — which makes it the portable thing. The SQLite library holds
+the *ledger* of which brains exist, and the ledger does not travel with the
+directory. Two consequences, and two routes for each:
+
+- **A brain copied by hand** exists on disk and nowhere else. `scan-brains`
+  walks the brain directory and compares it with the ledger; what is on disk
+  but unregistered comes back as `unregistered`, and `adopt-brains` registers
+  it. What the ledger knows but the disk does not come back as `missing`.
+- **A brain that has to leave** is packed by `export-brain` into one
+  `.tar.gz` — the whole directory, `.git` included, so the history that
+  explains the cards travels with them. `import-brain` unpacks it, checks
+  that it really is a brain, and registers it; it never overwrites a brain
+  that is already there.
+
+The archive is written by `archive.ts`, a small tar reader and writer built on
+`node:zlib` — the host half still imports only Node builtins at runtime.
+
 ## The model-facing tools
 
 Two tools, and the split between them is the design:
@@ -569,6 +630,28 @@ that was not on the table, a kind that does not exist, or a proposal with no
 reason attached — each rejection is reported in the notes rather than
 silently dropped.
 
+**Check the words against the cards.** A proposal can pass every structural
+rule and still be wrong: a merge that quietly drops half of what one card
+said, or that states a fact neither card mentions. `crossCheckProposal` reads
+the proposal against the two cards it claims to merge, and rejects it when:
+
+| Check | Rule |
+| --- | --- |
+| coverage | the merged body keeps at least half of each card's salient terms |
+| invented facts | no number, version or name that neither card mentions |
+| length | the merged body is at most 1.5× the two bodies together |
+
+`expand` is held to the target card's own terms (half of them, at most twice
+the length); `supersede` is allowed to state the fact it corrects, but must
+still keep the topic (15% coverage is enough there — the point of a
+supersede is to say something new). A card with too few terms to measure is
+exempt: a short sentence has nothing to lose.
+
+The terms are the card's **own** salient terms, not a global keyword list.
+That distinction is the whole point: a stop-word list works on English and
+fails on Chinese, where most characters are not words, and a filter that
+erases every proper noun erases exactly the facts a merge must not lose.
+
 What comes out is a **proposal**, exactly like a proposal the model made
 during a conversation: it waits in the approval queue, and the memory it is
 about is not touched until a human keeps it. The layer never writes to
@@ -613,9 +696,14 @@ envelope:
 | `dream-plan` | `{ brainId }` | `{ demotions, amendments, findings }` — what a dream would do |
 | `dream` | `{ brainId }` | the same, plus `{ committed, notes }` — what it did |
 | `client-log` | `{ where, detail, level? }` | `{ logged }` |
+| `scan-brains` | — | `{ registered, unregistered, missing }` — what is on disk and what is not |
+| `adopt-brains` | — | `{ registered, missing }` — the unregistered ones, now registered |
+| `export-brain` | `{ id, path? }` | `{ id, path, files, bytes }` — one `.tar.gz` with the history |
+| `import-brain` | `{ path\|archiveBase64, id?, overwrite? }` | `{ id, name, root, files, registered }` |
 
 Error codes are stable strings: `dsh-agent-brain/bad-json`, `dsh-agent-brain/bad-request`,
 `brain/not-found`, `brain/exists`, `brain/bad-name`, `brain/too-large`,
+`brain/import-failed`, `brain/not-a-brain`,
 `card/not-found`, `card/missing-field`, `card/bad-type`,
 `dsh-agent-brain/internal`.
 
@@ -645,6 +733,9 @@ src/
 │   │   ├── consolidate.ts the second layer: the pairs the rules cannot place
 │   │   └── model.ts      the one question the model is allowed to answer
 │   ├── coordinates.ts    the session coordinates that make a source provable
+│   ├── provenance.ts     where a memory came from, and whether it is still here
+│   ├── portability.ts    the brain directory as a portable thing: pack and restore
+│   ├── archive.ts        a small tar.gz reader and writer (no runtime dependency)
 │   ├── memory-tools.ts   recall_memory and propose_memory
 │   ├── ipc.ts            the /api/dsh-agent-brain/* routes and the envelope
 │   └── paths.ts          $DSH_HOME / $DSH_AGENTS_HOME resolution

@@ -193,12 +193,13 @@ function indexLine(card: MemoryCard): string {
 export function approveProposal(
   root: string,
   id: string,
-  options: { author?: string } = {},
+  options: { author?: string; at?: string } = {},
 ): MemoryCard {
   const card = readCard(root, 'proposal', id)
   if (!card) {
     throw new CardError('card/not-found', `There is no proposal "${id}".`)
   }
+  const approvedAt = options.at ?? new Date().toISOString()
 
   if (card.patchTarget) {
     const target = readCard(root, 'memory', card.patchTarget)
@@ -208,7 +209,9 @@ export function approveProposal(
         `There is no memory "${card.patchTarget}" to amend.`,
       )
     }
-    const amended = applyPatch(target, card.patch ?? {})
+    // The amended card keeps the source, the state and the recall history of
+    // the memory it amends; the wording is new, so it is new from now on.
+    const amended = { ...applyPatch(target, card.patch ?? {}), approvedAt }
     writeCard(root, 'memory', amended)
     removeCard(root, 'proposal', id)
     buildIndex(root)
@@ -216,7 +219,11 @@ export function approveProposal(
     return amended
   }
 
-  const approved: MemoryCard = { ...card, state: card.state === 'cold' ? 'warm' : card.state }
+  const approved: MemoryCard = {
+    ...card,
+    state: card.state === 'cold' ? 'warm' : card.state,
+    approvedAt,
+  }
   writeCard(root, 'memory', approved)
   removeCard(root, 'proposal', id)
   buildIndex(root)

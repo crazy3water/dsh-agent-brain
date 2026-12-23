@@ -170,6 +170,11 @@ const STYLES = `
   color: var(--dsw-alias-state-error-primary);
   white-space: pre-wrap;
 }
+.dsh-br-warn {
+  color: var(--dsw-alias-state-warn-primary);
+  font-size: 10px;
+  line-height: 1.5;
+}
 .dsh-br-empty {
   color: var(--dsw-alias-label-tertiary);
   padding: 12px 4px;

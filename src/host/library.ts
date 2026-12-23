@@ -6,15 +6,20 @@
  * binding that cannot be changed halfway through a session, and an audit trail
  * that records every one of those decisions.
  */
-import { rmSync } from 'node:fs'
+import { rmSync, readFileSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
 import type {
   WireAuditEntry,
   WireBinding,
   WireBrain,
   WireBrainDetail,
+  WireBrainExport,
+  WireBrainImport,
+  WireBrainScan,
   WireCard,
   WireDreamPlan,
   WireDreamResult,
+  WireUnregisteredBrain,
 } from '../shared/protocol'
 import {
   BrainAssetError,
@@ -42,7 +47,10 @@ import { CardError } from './card-error'
 import { planDreaming } from './dreaming/pass'
 import type { DreamAmendmentPlan, DreamPlan } from './dreaming/pass'
 import { runDreaming } from './dreaming/run'
-import { brainsRoot } from './paths'
+import { brainsRoot, resolveAgentsHome } from './paths'
+import { discoverBrains, packBrain, readBrainMeta, restoreBrain } from './portability'
+import type { SessionProbe, SourceOrigin } from './provenance'
+import { sourceOrigin } from './provenance'
 import type { BrainStore } from './store'
 
 /** Options accepted by {@link BrainLibrary}. */
@@ -61,6 +69,15 @@ export interface BrainLibraryOptions {
    * proposal the rules make, waiting in the same queue.
    */
   readonly consolidate?: (cards: MemoryCard[]) => Promise<ConsolidationOutcome>
+  /**
+   * Where the conversations of this machine live.
+   *
+   * The locator is what lets a card say whether the conversation it came from
+   * is still on this disk. It is optional: a plugin installed without one
+   * simply cannot say anything about provenance, and says nothing rather than
+   * guessing.
+   */
+  readonly locator?: SessionProbe
 }
 
 /** What the model was asked, and what it said. */
@@ -215,6 +232,25 @@ export class BrainLibrary {
     }
   }
 
+  /**
+   * When the standing layer of a session was written.
+   *
+   * The layer is frozen when the brain is injected: the rules, the index and
+   * the list of memories the model was told about. A memory a human approves
+   * after that moment is real, but this session did not start with it — so the
+   * host can say so, instead of letting the model believe that a rule it was
+   * handed two minutes ago is a rule it has always followed.
+   *
+   * The answer comes from the audit trail, so it survives a restart of the
+   * plugin: the injection of a session is written down when it happens.
+   */
+  standingSince(sessionId: string): number | undefined {
+    for (const row of this.store.listAudit({ sessionId, limit: 500 })) {
+      if (row.kind === 'inject') return row.createdAt
+    }
+    return undefined
+  }
+
   /** The audit trail, newest first. */
   audit(filter: { brainId?: string; sessionId?: string; limit?: number } = {}): WireAuditEntry[] {
     return this.store.listAudit(filter).map((entry) => ({
@@ -259,21 +295,21 @@ export class BrainLibrary {
       actor: 'model',
       detail: JSON.stringify({ id, title: card.title, type: card.type }),
     })
-    return toWireCard(card)
+    return this.cardToWire(card)
   }
 
   /** The proposals of a brain that are waiting for a decision. */
   listProposals(brainId: string): WireCard[] {
     const brain = this.store.getBrain(brainId)
     if (!brain) return []
-    return listCards(brain.root, 'proposal').map(toWireCard)
+    return listCards(brain.root, 'proposal').map((card) => this.cardToWire(card))
   }
 
   /** The approved memories of a brain. */
   listMemories(brainId: string): WireCard[] {
     const brain = this.store.getBrain(brainId)
     if (!brain) return []
-    return listCards(brain.root, 'memory').map(toWireCard)
+    return listCards(brain.root, 'memory').map((card) => this.cardToWire(card))
   }
 
   /**
@@ -292,7 +328,7 @@ export class BrainLibrary {
       actor: 'model',
       detail: JSON.stringify({ id, title: card.title }),
     })
-    return toWireCard(card)
+    return this.cardToWire(card)
   }
 
   /**
@@ -312,7 +348,7 @@ export class BrainLibrary {
       actor: 'user',
       detail: JSON.stringify({ id, title: card.title }),
     })
-    return toWireCard(card)
+    return this.cardToWire(card)
   }
 
   /** Reject a proposal: it stays as history, with the reason attached. */
@@ -326,7 +362,7 @@ export class BrainLibrary {
       actor: 'user',
       detail: JSON.stringify({ id, title: card.title, reason }),
     })
-    return toWireCard(card)
+    return this.cardToWire(card)
   }
 
   /** The projection of a brain: the short list of clues the model sees. */
@@ -425,6 +461,251 @@ export class BrainLibrary {
     return this.store.stats()
   }
 
+  /**
+   * What the disk holds and what the database knows.
+   *
+   * A brain is a directory; the list of brains is a table. Copy the directory
+   * to another machine and the two drift apart, so this asks the question
+   * that keeps them honest: is there a brain on disk that the library has
+   * never heard of, and is there a brain in the library whose directory is
+   * gone?
+   */
+  scanBrains(): WireBrainScan {
+    const known = this.store.listBrains()
+    const report = discoverBrains({
+      root: this.brainsDirectory,
+      known: known.map((brain) => ({ id: brain.id, root: brain.root, name: brain.name })),
+    })
+    const unregistered: WireUnregisteredBrain[] = report.unregistered.map((brain) => ({
+      id: brain.id,
+      name: brain.meta?.name ?? brain.id,
+      description: brain.meta?.description ?? '',
+      root: brain.root,
+      git: brain.git,
+    }))
+    return {
+      unregistered,
+      missing: report.missing.map((brain) => ({
+        id: brain.id,
+        name: brain.name,
+        root: brain.root,
+      })),
+      registered: known.length,
+    }
+  }
+
+  /**
+   * Register the brains that are on disk but not in the database.
+   *
+   * This is the other half of the copy: the directory arrived in full — files,
+   * memories, git history — and all that was missing was the row that tells
+   * the library the brain exists. Nothing is rewritten here; the brain on disk
+   * is the brain that gets registered, byte for byte.
+   */
+  adoptBrains(): {
+    registered: WireBrain[]
+    missing: { id: string; name: string; root: string }[]
+  } {
+    const scan = this.scanBrains()
+    const registered: WireBrain[] = []
+    for (const found of scan.unregistered) {
+      try {
+        const brain = this.store.createBrain({
+          id: found.id,
+          name: found.name,
+          description: found.description,
+          root: found.root,
+        })
+        this.store.appendAudit({
+          kind: 'brain.adopted',
+          brainId: found.id,
+          actor: 'user',
+          detail: JSON.stringify({ root: found.root, git: found.git }),
+        })
+        registered.push(this.toWire(brain))
+      } catch (error) {
+        // A brain whose id is taken under another path cannot be registered
+        // under this id; it is the user's directory to reconcile, not a crash.
+        this.options.logger?.warn?.(
+          `dsh-agent-brain: the brain at ${found.root} could not be registered: ${
+            (error as Error)?.message ?? String(error)
+          }`,
+        )
+      }
+    }
+    return { registered, missing: scan.missing }
+  }
+
+  /**
+   * Write a brain to a single archive.
+   *
+   * The whole directory travels, `.git` included: a brain whose history stayed
+   * behind is a brain with half its memory, because the history is where the
+   * decisions were made.
+   */
+  exportBrain(id: string, target?: string): WireBrainExport {
+    const brain = this.store.getBrain(id)
+    if (!brain) throw new BrainAssetError('brain/not-found', `Brain ${id} does not exist`)
+
+    const path = target && target.trim() !== '' ? resolve(target) : this.defaultExportPath(id)
+    let packed
+    try {
+      packed = packBrain({ root: brain.root, target: path })
+    } catch (error) {
+      throw new BrainAssetError(
+        'brain/export-failed',
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+
+    this.store.appendAudit({
+      kind: 'brain.exported',
+      brainId: id,
+      actor: 'user',
+      detail: JSON.stringify({ path: packed.path, bytes: packed.bytes, files: packed.files }),
+    })
+    return { id, path: packed.path, bytes: packed.bytes, files: packed.files }
+  }
+
+  /**
+   * Restore a brain from an archive.
+   *
+   * The archive is either a path on this machine or the bytes themselves. A
+   * brain that is already there is never overwritten by accident: replacing
+   * the history of a brain the user still has is not a decision this method
+   * may take on its own.
+   */
+  importBrain(input: {
+    /** Absolute path of a `.tar.gz` on this machine. */
+    path?: string
+    /** The archive itself, base64-encoded. */
+    archiveBase64?: string
+    /** Restore under this id instead of the one in the archive. */
+    id?: string
+    /** Replace a brain that is already there. */
+    overwrite?: boolean
+  }): WireBrainImport {
+    const bytes = this.readArchive(input)
+
+    let restored
+    try {
+      restored = restoreBrain({
+        archive: bytes,
+        root: this.brainsDirectory,
+        ...(input.id && input.id.trim() !== '' ? { id: input.id.trim() } : {}),
+        ...(input.overwrite === true ? { overwrite: true } : {}),
+      })
+    } catch (error) {
+      throw new BrainAssetError(
+        'brain/import-failed',
+        error instanceof Error ? error.message : String(error),
+      )
+    }
+
+    const meta = readBrainMeta(restored.root)
+    const name = meta?.name ?? restored.id
+    let registered = false
+    if (!this.store.getBrain(restored.id)) {
+      this.store.createBrain({
+        id: restored.id,
+        name,
+        description: meta?.description ?? '',
+        root: restored.root,
+      })
+      registered = true
+    }
+
+    this.store.appendAudit({
+      kind: 'brain.imported',
+      brainId: restored.id,
+      actor: 'user',
+      detail: JSON.stringify({ root: restored.root, files: restored.files, registered }),
+    })
+
+    return {
+      id: restored.id,
+      name,
+      root: restored.root,
+      files: restored.files,
+      registered,
+    }
+  }
+
+  /** Where an exported brain goes when the caller does not say. */
+  private defaultExportPath(id: string): string {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    return join(this.agentsHome, 'brain-exports', `${id}-${stamp}.tar.gz`)
+  }
+
+  /** The archive bytes, from a path or from the payload itself. */
+  private readArchive(input: { path?: string; archiveBase64?: string }): Buffer {
+    const path = input.path?.trim()
+    if (path) {
+      if (!isAbsolute(path)) {
+        throw new BrainAssetError('brain/import-failed', `The archive path must be absolute: ${path}`)
+      }
+      try {
+        return readFileSync(path)
+      } catch (error) {
+        throw new BrainAssetError(
+          'brain/import-failed',
+          `The archive at ${path} could not be read: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+    }
+    const encoded = input.archiveBase64?.trim()
+    if (encoded) {
+      try {
+        return Buffer.from(encoded, 'base64')
+      } catch (error) {
+        throw new BrainAssetError(
+          'brain/import-failed',
+          `The archive could not be decoded: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+    }
+    throw new BrainAssetError(
+      'brain/import-failed',
+      'An import needs the path of an archive on this machine, or the archive itself.',
+    )
+  }
+
+  /** The agents home this library works in. */
+  private get agentsHome(): string {
+    return resolveAgentsHome(this.options.root)
+  }
+
+  /** The directory that holds the brain directories. */
+  private get brainsDirectory(): string {
+    return brainsRoot(this.options.root)
+  }
+
+  /**
+   * A card as the client sees it, with where its origin stands.
+   *
+   * The origin is only claimed when this machine can be asked: a machine that
+   * cannot answer says "unknown", which is never a claim against the card.
+   */
+  private cardToWire(card: MemoryCard): WireCard {
+    return toWireCard(card, this.originOf(card))
+  }
+
+  /** Where a card's origin stands, when this machine can say. */
+  private originOf(card: MemoryCard): SourceOrigin | undefined {
+    const locator = this.options.locator
+    if (!locator) return undefined
+    try {
+      return sourceOrigin(card.source, locator)
+    } catch {
+      // A provenance check must never break a memory.
+      return undefined
+    }
+  }
+
   /** Turn a stored brain into the shape the client sees. */
   private toWire(brain: {
     id: string
@@ -458,8 +739,13 @@ export class BrainLibrary {
   }
 }
 
-/** Turn a card into the shape the client sees. */
-function toWireCard(card: MemoryCard): WireCard {
+/**
+ * Turn a card into the shape the client sees.
+ *
+ * The origin is optional: without a locator on this machine there is nothing
+ * to say about it, and an absent answer is honest where a guessed one is not.
+ */
+function toWireCard(card: MemoryCard, origin?: SourceOrigin): WireCard {
   return {
     id: card.id,
     type: card.type,
@@ -470,6 +756,8 @@ function toWireCard(card: MemoryCard): WireCard {
     rationale: card.rationale,
     state: card.state,
     lastRecalledAt: card.lastRecalledAt,
+    ...(card.approvedAt ? { approvedAt: card.approvedAt } : {}),
+    ...(origin ? { sourceState: origin.state } : {}),
     body: card.body,
     ...(card.patchTarget ? { patchTarget: card.patchTarget } : {}),
     ...(card.patch ? { patch: { ...card.patch } } : {}),

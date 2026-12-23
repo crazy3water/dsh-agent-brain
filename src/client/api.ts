@@ -10,6 +10,9 @@ import type {
   WireBinding,
   WireBrain,
   WireBrainDetail,
+  WireBrainExport,
+  WireBrainImport,
+  WireBrainScan,
   WireCard,
   WireDreamPlan,
   WireDreamResult,
@@ -183,4 +186,60 @@ export async function dreamPlan(brainId: string): Promise<WireDreamPlan> {
 /** Run one dream over a brain. */
 export async function dream(brainId: string): Promise<WireDreamResult> {
   return post<WireDreamResult>('dream', { brainId })
+}
+
+/* -------------------------------------------------------------------- *
+ * Moving a brain between machines.
+ * -------------------------------------------------------------------- */
+
+/**
+ * What the disk holds that the library does not know yet.
+ *
+ * The answer is three parts: brains on disk that were never registered, brains
+ * that are registered but whose directory is gone, and how many brains the
+ * library lists in all.
+ */
+export async function scanBrains(): Promise<WireBrainScan> {
+  return post<WireBrainScan>('scan-brains')
+}
+
+/**
+ * Register the brains that are on disk but not in the library.
+ *
+ * This is the "I copied the brain folder over" button: the directory arrives
+ * in full and only the row that tells the library about it is missing.
+ */
+export async function adoptBrains(): Promise<{
+  registered: WireBrain[]
+  missing: { id: string; name: string; root: string }[]
+}> {
+  return post('adopt-brains')
+}
+
+/**
+ * Write one brain to a single archive, `.git` included.
+ *
+ * Without a path the host writes the archive next to the brains and says
+ * where; with a path it writes exactly there.
+ */
+export async function exportBrain(id: string, path?: string): Promise<WireBrainExport> {
+  return post<WireBrainExport>('export-brain', path ? { id, path } : { id })
+}
+
+/**
+ * Restore a brain from an archive on this machine.
+ *
+ * The archive is given as a path: the user copied it here, and the host reads
+ * it from the disk it runs on.
+ */
+export async function importBrain(input: {
+  path: string
+  id?: string
+  overwrite?: boolean
+}): Promise<WireBrainImport> {
+  return post<WireBrainImport>('import-brain', {
+    path: input.path,
+    ...(input.id ? { id: input.id } : {}),
+    ...(input.overwrite ? { overwrite: true } : {}),
+  })
 }

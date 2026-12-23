@@ -47,10 +47,33 @@ interface CardLike {
   verification?: string
   source?: { session: string; messages: number[]; at: string }
   state?: string
+  approvedAt?: string
+  sourceState?: 'local' | 'missing' | 'unknown'
+}
+
+/**
+ * Whether a memory was already standing when this session began.
+ *
+ * Approval and effect are two different things: a human may approve a memory
+ * in the middle of a conversation, and that memory is real from that moment
+ * on — but the session did not *start* with it, so it is not part of the
+ * standing knowledge the model was given at the start.
+ *
+ * A memory without an approval stamp predates the stamps, and a session
+ * without a standing layer has nothing to compare against; in both cases the
+ * memory is treated as standing, because the honest answer there is "cannot
+ * tell", and "cannot tell" must not be reported as "not in force".
+ */
+function isInForce(card: CardLike, standingSince: number | undefined): boolean {
+  if (!card.approvedAt) return true
+  if (standingSince === undefined) return true
+  const approved = Date.parse(card.approvedAt)
+  if (!Number.isFinite(approved)) return true
+  return approved <= standingSince
 }
 
 /** The card as the model sees it: enough to recognise it, and the body. */
-function cardView(card: CardLike): Record<string, unknown> {
+function cardView(card: CardLike, inForce: boolean): Record<string, unknown> {
   return {
     id: card.id,
     type: card.type ?? 'lesson',
@@ -60,6 +83,9 @@ function cardView(card: CardLike): Record<string, unknown> {
     verification: card.verification ?? '',
     source: card.source ?? { session: '', messages: [0, 0], at: '' },
     state: card.state ?? 'cold',
+    approvedAt: card.approvedAt ?? '',
+    inForce,
+    sourceState: card.sourceState ?? 'unknown',
   }
 }
 
@@ -144,6 +170,9 @@ export function registerMemoryTools(
                   required: ['session', 'messages', 'at'],
                 },
                 state: { type: 'string' },
+                approvedAt: { type: 'string' },
+                inForce: { type: 'boolean' },
+                sourceState: { type: 'string', enum: ['local', 'missing', 'unknown'] },
               },
               required: ['id', 'type', 'title', 'aliases', 'body', 'verification', 'source', 'state'],
             },
@@ -177,6 +206,16 @@ export function registerMemoryTools(
             body,
             `Check it with: ${String(memory.verification ?? '')}`,
             `Came from: session ${String((memory.source as { session?: string } | undefined)?.session ?? '')}`,
+            ...(memory.inForce === false
+              ? [
+                  'Standing: not yet — this memory was approved after this session began, so it joins the standing layer in the next session, not in this one.',
+                ]
+              : []),
+            ...(memory.sourceState === 'missing'
+              ? [
+                  'The conversation this memory came from is not on this machine: the memory itself is intact, but the original words cannot be quoted.',
+                ]
+              : []),
           ].join('\n')
         })
         return [
@@ -215,9 +254,13 @@ export function registerMemoryTools(
         }
       }
 
+      // When this session's standing layer was written: a memory approved
+      // after that moment is real, but this session did not begin with it.
+      const standingSince = library.standingSince(sessionId)
+
       const recalled = matches.slice(0, 3).map((card) => {
         library.touchMemory(brain.id, card.id)
-        return cardView(card)
+        return cardView(card, isInForce(card, standingSince))
       })
       return { found: true, count: recalled.length, memories: recalled }
     },

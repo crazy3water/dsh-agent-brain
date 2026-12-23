@@ -78,5 +78,22 @@
   "panel.dream.plan": "What a dream would change",
   "panel.dream.empty": "Nothing needs dreaming about yet.",
   "panel.dream.counts": "{demoted} to forget, {proposed} to propose",
-  "panel.dream.done": "Dream done: {demoted} forgotten, {proposed} proposed."
+  "panel.dream.done": "Dream done: {demoted} forgotten, {proposed} proposed.",
+  "panel.action.scan": "Scan this machine",
+  "panel.action.adopt": "Register them",
+  "panel.action.import": "Import",
+  "panel.action.export": "Export",
+  "panel.scan.title": "Brains on this machine",
+  "panel.scan.none": "Every brain on this machine is registered.",
+  "panel.scan.unregistered": "On disk, but not in the library:",
+  "panel.scan.missing": "Registered, but the directory is gone:",
+  "panel.import.title": "Import a brain",
+  "panel.import.hint": "Give the path of an archive (.tar.gz) on this machine. The brain inside is restored with its history.",
+  "panel.import.path": "Archive path",
+  "panel.import.placeholder": "/home/you/brain-backup.tar.gz",
+  "panel.adopted": "Registered {count} brain(s): {name}",
+  "panel.exported": "{name} written to {path}",
+  "panel.imported": "{name} restored, {count} files",
+  "panel.memory.sourceMissing": "The conversation this memory came from is not on this machine. The memory itself is intact, but the original words cannot be quoted.",
+  "panel.memory.approvedAt": "Approved at"
 }

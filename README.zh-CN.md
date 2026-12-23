@@ -92,6 +92,20 @@ dsh plugin --profile web add /path/to/dsh-agent-brain
 
 提示词里带的是记忆的**索引**——每条一行，最热的排在最前——模型再用 `recall_memory` 去取它需要的那条正文。被用过的记忆会变热，因此能活过下一轮遗忘。
 
+### 搬家，以及一条记忆的来处
+
+大脑就是一个目录。它知道的一切都在里面：身份文件、记忆卡片、索引，以及解释这些卡片怎么变成现在这样的 git 历史。所以它是能搬的——而能搬的东西会丢。
+
+侧栏的管理器因此多了三个按钮，专门回答「搬过来以后怎么办」：
+
+- **扫描本机**——大脑目录是 traveling 的那一份，而「有哪些大脑」的账本住在别处。手工拷过来的大脑以前只存在于磁盘上、哪儿都没登记，于是看不见、绑不上、用不了。扫描会报出「在磁盘上但没登记」的大脑，由你点头才登记；目录已经不在的，会被报成缺失，而不是悄悄消失。
+- **导出**——一个 `.tar.gz`，装下整个大脑，连历史一起。拷到哪儿都行；另一台机器上拿到的副本是一个能干活的脑子，不是一张快照。
+- **导入**——同一条路的另一头：压缩包解回来，先确认它确实是个大脑，再登记。导入绝不会盖掉已经在那里的大脑。
+
+面板还会对每条记忆说清楚：它出自的那场对话还在不在本机。不在，就用大白话说出来——记忆本身完好，只是原话再也引不出来了。至于「查不了」的记忆，标的是**未知**，不是失窃：插件不会说自己没找过的地方丢了东西。
+
+还有一件事，面板、提示词、工具三边口径一致：**批准不等于生效。** 人在对话进行到一半时批准了一条记忆——从那一刻起它是真的，但这个会话开头时模型拿到的并不是它。它要到下个会话才是standing knowledge。
+
 ## 做梦
 
 只会长大的大脑就是垃圾场。「做梦」是大脑里负责遗忘的那一部分。
@@ -144,6 +158,8 @@ dreamMaxPairs: 8             # 最多给模型看几对
 
 这次调用不新建会话，走的是 harness 自己的模型服务，所以凌晨三点的那场梦不会出现在你的会话列表里。模型的回答先被检查再被相信：指了不在桌上的记忆、或者编了一种不存在的改法，都会被丢掉并记下来。模型叫不通的时候，规则自己做梦，并把这件事写在夜里的话里。
 
+合并提议还要和它声称要合并的那两张卡片对账：两边的关键事实都得留住，不能说出两张卡都没提过的事，也不能悄悄长成另一条记忆。对不上账的提议会被驳回，理由就写在模型自己写的那几条旁边。模型负责想，不负责被相信。
+
 ## 数据落在哪
 
 | 东西 | 位置 |
@@ -158,6 +174,7 @@ dreamMaxPairs: 8             # 最多给模型看几对
 The brain bound to this session: 写作助手 (brain id: 写作助手-n7mz0a).
 The content below is the identity and the rules of this brain; it is a standing instruction for this session.
 It is maintained by a human; a change takes effect in the next session.
+The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.
 --- BEGIN BRAIN ---
 # 写作助手
 ...
@@ -184,7 +201,7 @@ client/client.js 构建产物：浏览器半边
 
 浏览器半边不碰数据库、不碰大脑目录，一切走 `/api/dsh-agent-brain/*`：
 
-`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` · `projection` · `dream-plan` · `dream` · `client-log`
+`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` · `projection` · `dream-plan` · `dream` · `client-log` · `scan-brains` · `adopt-brains` · `export-brain` · `import-brain`
 
 统一信封：`{ ok: true, value }` 或 `{ ok: false, error: { code, message } }`。
 

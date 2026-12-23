@@ -77,6 +77,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   plugin watches the session's own events instead and writes `inject.takeover`,
   `inject.lost` and `inject.restored` to the ledger — once per transition, not
   once per turn.
+- **A brain can be carried to another machine** — the panel exports a brain as a
+  single `.tar.gz` that holds the identity file, the memory cards and the git
+  history that explains how they got that way, and imports one back. Nothing
+  is lost in the move, and the copy on the other machine is registered so it
+  shows up in the list of brains.
+- **A brain found on disk is not lost** — the brain directory is the thing that
+  travels, and the ledger of known brains lives somewhere else, so a brain
+  copied by hand used to exist on disk and nowhere else. The panel now scans
+  the brain directory, reports what is there but unregistered, and registers it
+  on request. A brain whose directory has gone is reported as missing instead
+  of quietly disappearing.
+- **Where a memory came from, and whether it is still there** — every memory
+  says whether the conversation it was taken from is on this machine. If it is
+  not, the panel says so, in plain words: the memory is intact, but the
+  original words cannot be quoted. A memory whose origin simply cannot be
+  checked is marked as unknown rather than accused.
+- **Approved is not in force** — a human can approve a memory in the middle of
+  a conversation. The memory is real from that moment on, but the session did
+  not start with it, so it is not part of what the model was given when the
+  session began. The injected text, the index and the recall tool now all say
+  so, and the recall tells the model which of the two it is looking at.
+- **A merge has to keep both memories** — when the model proposes to merge two
+  memories, the proposal is checked against the two cards it claims to merge:
+  it has to keep the facts of both, it may not state a fact that neither card
+  mentions, and it may not quietly grow. A proposal that fails is rejected
+  with the reason, next to the ones the model wrote.
 
 ### Changed
 

@@ -78,5 +78,22 @@
   "panel.dream.plan": "这次做梦会改动什么",
   "panel.dream.empty": "暂时没有什么需要做梦的。",
   "panel.dream.counts": "忘记 {demoted} 条，提案 {proposed} 条",
-  "panel.dream.done": "做梦完成：忘记 {demoted} 条，提案 {proposed} 条。"
+  "panel.dream.done": "做梦完成：忘记 {demoted} 条，提案 {proposed} 条。",
+  "panel.action.scan": "扫描本机",
+  "panel.action.adopt": "把它们登记进来",
+  "panel.action.import": "导入",
+  "panel.action.export": "导出",
+  "panel.scan.title": "本机的大脑",
+  "panel.scan.none": "本机的大脑都已经登记过了。",
+  "panel.scan.unregistered": "磁盘上有，库里没有：",
+  "panel.scan.missing": "库里有，磁盘上没了：",
+  "panel.import.title": "导入大脑",
+  "panel.import.hint": "给出本机上一个大脑包（.tar.gz）的路径；包里的大脑连同它的历史一起恢复。",
+  "panel.import.path": "大脑包路径",
+  "panel.import.placeholder": "/home/you/brain-backup.tar.gz",
+  "panel.adopted": "已登记 {count} 个大脑：{name}",
+  "panel.exported": "{name} 已导出到 {path}",
+  "panel.imported": "{name} 已恢复，共 {count} 个文件",
+  "panel.memory.sourceMissing": "这条记忆的出处会话不在本机：记忆本身完好，但无法引用原文。",
+  "panel.memory.approvedAt": "批准于"
 }

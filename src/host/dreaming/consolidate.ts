@@ -131,13 +131,231 @@ export function tokenize(text: string): string[] {
       tokens.push(run)
       continue
     }
+    for (const bigram of chineseBigrams(run)) tokens.push(bigram)
+  }
+  return tokens
+}
+
+/**
+ * The pairs of Chinese characters a text is made of.
+ *
+ * A Chinese word is not separated by spaces, so the pairs of characters that
+ * overlap are what two texts can be compared by. The pairs that say nothing
+ * are dropped, the same way the English words that say nothing are.
+ */
+function chineseBigrams(text: string): string[] {
+  const bigrams: string[] = []
+  for (const run of text.toLowerCase().match(/[一-龥]+/g) ?? []) {
+    if (run.length < 2) continue
     for (let index = 0; index + 1 < run.length; index += 1) {
       const bigram = run.slice(index, index + 2)
       if (STOP_BIGRAMS.has(bigram)) continue
-      tokens.push(bigram)
+      bigrams.push(bigram)
     }
   }
-  return tokens
+  return bigrams
+}
+
+/**
+ * How many distinctive terms a card needs before it is worth measuring.
+ *
+ * A short sentence has almost nothing to lose, and the keeping of a single
+ * term is noise rather than a measurement. Cards below this line are left
+ * alone: the rules say what they can, not what they cannot.
+ */
+const MIN_TERMS_TO_CHECK = 3
+
+/**
+ * How much of a card's own words a rewritten text has to keep.
+ *
+ * Half. A rephrasing is allowed — "the published name was changed" and "the
+ * name we publish under" say the same thing, and a check that could tell them
+ * apart would need a dictionary of English and would be wrong anyway. What
+ * the bar catches is a text that keeps less than half of what only one of
+ * the two memories said: the merge that is really a deletion.
+ */
+const MIN_COVERAGE = 0.5
+
+/**
+ * How long a rewritten text may be, compared with what it came from.
+ *
+ * A text that keeps everything it should keep *and* runs to half again the
+ * length has not merged two memories — it has written a third one, and the
+ * third one is the model's own, with no source behind it.
+ */
+const MAX_LENGTH_SHARE = 1.5
+
+/**
+ * How long an expansion may be, compared with the memory it expands.
+ *
+ * An expansion is allowed to be fuller than the memory it expands. It is not
+ * allowed to be a different memory, so it gets a looser upper bar than a
+ * merge does and the same lower bar.
+ */
+const EXPAND_MAX_LENGTH_SHARE = 2
+
+/**
+ * How much of a card's own words a correction has to keep.
+ *
+ * Far below `MIN_COVERAGE`, and deliberately so. A correction is *meant* to
+ * change the facts it names: "we run on Node 22" becomes "we run on Node 24",
+ * and the old number is gone by design. Held to the bar a merge is held to, a
+ * correction would be rejected for doing the only thing it was asked to do.
+ *
+ * So the question it has to answer is a smaller one. A correction may change
+ * every fact it names, but it must still be about the same thing, and a
+ * little overlap in the words the card used is enough to show that it is. A
+ * correction that shares nothing with the card is not a correction of it; it
+ * is a different memory wearing the card's name.
+ */
+export const SUPERSEDE_MIN_COVERAGE = 0.15
+
+/** A number, a version or a date: `2`, `2.0`, `1.2.3`, `2026-12-01`. */
+const NUMBER_PATTERN = /\d+(?:[.\-]\d+)*/g
+
+/** A latin word or an identifier: `pnpm`, `TypeScript`, `BRAIN.md`, `dsh-agent-brain`. */
+const WORD_PATTERN = /[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*/g
+
+/**
+ * A latin word that names a thing: `TypeScript`, `GitHub`, `NPM`.
+ *
+ * The shape is the whole test: an upper case letter *inside* the word, or a
+ * word written in capitals all the way through. Ordinary English in the
+ * middle of a sentence is lower case, so a capital in the middle of a
+ * sentence is a name and not a word — and a word that opens a sentence is
+ * left alone, because "The package" is not a name. This is a way of telling
+ * names from words that needs no dictionary of the user's language — which
+ * matters, because the memories in this brain are written in Chinese as
+ * often as in English, and no English word list can tell a Chinese sentence
+ * from an invented one.
+ */
+const NAME_PATTERN = /^[A-Za-z][A-Za-z0-9]*$/
+
+/**
+ * A latin word that contains a separator, and so names a file, a package or
+ * a path: `BRAIN.md`, `dsh-agent-brain`, `node_modules`.
+ */
+const IDENTIFIER_PATTERN = /^[A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)+$/
+
+/**
+ * The words of a text that carry a fact.
+ *
+ * Not every word: the words that say nothing are dropped, the way
+ * `tokenize()` drops them. What is left are the numbers, the names and the
+ * pairs of Chinese characters that overlap — the parts a proposal has to
+ * keep, and the parts it may not invent.
+ *
+ * A compound name is kept whole *and* in its parts: `BRAIN.md` is `brain`,
+ * `md` and `brain.md`, so a body that keeps only `BRAIN.md` cannot be said
+ * to have lost the fact.
+ */
+export function salientTokens(text: string): string[] {
+  const tokens = new Set<string>()
+  for (const match of text.matchAll(NUMBER_PATTERN)) {
+    tokens.add(match[0].toLowerCase())
+  }
+  for (const match of text.matchAll(WORD_PATTERN)) {
+    const word = match[0]
+    const lower = word.toLowerCase()
+    if (STOP_WORDS.has(lower)) continue
+    const parts = lower.split(/[._-]/)
+    if (parts.length > 1) {
+      for (const part of parts) {
+        if (part.length < 2 || STOP_WORDS.has(part)) continue
+        tokens.add(part)
+      }
+      if (lower.length >= 3) tokens.add(lower)
+      continue
+    }
+    if (lower.length >= 3) tokens.add(lower)
+  }
+  for (const bigram of chineseBigrams(text)) tokens.add(bigram)
+  return [...tokens]
+}
+
+/**
+ * The tokens of a text that name something.
+ *
+ * A number, a version, a package name, a file name: the parts of a text
+ * that say *which* thing rather than *how* it is said. Ordinary English is
+ * not part of this set — a rephrasing may use new ordinary words, it may not
+ * bring a new name.
+ *
+ * So a name is a word that is written with a capital in the middle of it
+ * (`TypeScript`, `GitHub`) or in capitals all the way through (`NPM`), and a
+ * file or package is a word that carries a separator (`BRAIN.md`,
+ * `dsh-agent-brain`). A word that only opens a sentence is not a name:
+ * "The package" is not a fact about a package.
+ */
+export function factTokens(text: string): string[] {
+  const facts = new Set<string>()
+  for (const match of text.matchAll(NUMBER_PATTERN)) {
+    facts.add(match[0].toLowerCase())
+  }
+  for (const match of text.matchAll(WORD_PATTERN)) {
+    const word = match[0]
+    const lower = word.toLowerCase()
+    if (STOP_WORDS.has(lower)) continue
+    if (IDENTIFIER_PATTERN.test(word)) {
+      if (lower.length >= 3) facts.add(lower)
+      continue
+    }
+    if (!NAME_PATTERN.test(word) || !isName(word)) continue
+    if (lower.length >= 3) facts.add(lower)
+  }
+  return [...facts]
+}
+
+/**
+ * Whether a word is written like the name of a thing.
+ *
+ * A capital in the middle of the word (`TypeScript`, `GitHub`), or the whole
+ * word in capitals (`NPM`). The test needs no dictionary of English, which
+ * matters because the memories in this brain are written in Chinese as often
+ * as in English, and no English word list could tell a Chinese name from an
+ * ordinary Chinese word.
+ */
+function isName(word: string): boolean {
+  if (/[A-Z]/.test(word.slice(1))) return true
+  return word.length >= 2 && word === word.toUpperCase()
+}
+
+/**
+ * How much of a set of terms a text still says.
+ *
+ * A term is said when the text says it as it is, or — for a pair of Chinese
+ * characters — when the text still says both of the characters, in whatever
+ * words and in whatever order. Chinese has no spaces, so a rephrasing moves
+ * the characters around; the meaning is still there even when the pair is
+ * not.
+ *
+ * A set of no terms is said in full: there was nothing to lose.
+ */
+export function coverageOf(terms: string[], text: string): number {
+  if (terms.length === 0) return 1
+  const said = new Set(salientTokens(text))
+  const characters = chineseCharacters(text)
+  let covered = 0
+  for (const term of terms) {
+    if (said.has(term)) {
+      covered += 1
+      continue
+    }
+    if (isChinesePair(term) && characters.has(term[0]) && characters.has(term[1])) covered += 1
+  }
+  return covered / terms.length
+}
+
+/** The Chinese characters of a text, without their order. */
+function chineseCharacters(text: string): Set<string> {
+  const characters = new Set<string>()
+  for (const match of text.matchAll(/[一-龥]/g)) characters.add(match[0])
+  return characters
+}
+
+/** Whether a term is a pair of Chinese characters. */
+function isChinesePair(term: string): boolean {
+  return term.length === 2 && /[一-龥]/.test(term[0]) && /[一-龥]/.test(term[1])
 }
 
 /**
@@ -226,6 +444,8 @@ Rules:
 - "expand": a memory is right but too bare. target = its id, body = the fuller text.
 - Never propose a memory that is not in the input. Never change an id.
 - Keep the body short: it is what the agent will read.
+- Keep every fact of the memories you were shown: a number, a version or a name that one of them says must survive in the body. Do not write a number, a version or a name that neither of them says — unless you are correcting the one that was wrong.
+- A "supersede" is the one kind that corrects a memory, so it may name the number, the version or the name the old memory got wrong, as long as it is still about the same thing. A "merge" must keep the facts of both memories.
 - If a pair is not worth a proposal, leave it out.
 - If nothing is worth a proposal, answer with {"proposals": []}.
 
@@ -319,6 +539,11 @@ export function parseConsolidationReply(
       rejected.push(`proposal ${index + 1} was dropped: ${problem}`)
       return
     }
+    const flaw = crossCheckProposal(problem, candidates)
+    if (flaw) {
+      rejected.push(`proposal ${index + 1} was dropped: ${flaw}`)
+      return
+    }
     proposals.push(problem)
   })
 
@@ -366,6 +591,175 @@ function validateProposal(entry: unknown, known: Set<string>): ConsolidationProp
   const verification = raw.verification === undefined ? undefined : readText(raw.verification, 300)
 
   return { kind, target, ...(other ? { other } : {}), title, body, ...(aliases ? { aliases } : {}), ...(verification ? { verification } : {}), rationale }
+}
+
+/**
+ * Check that a proposal is faithful to the memories it talks about.
+ *
+ * The shape of a proposal can be checked by looking at the proposal alone:
+ * the kind is one of three, the ids are on the table, the body is not empty.
+ * Whether the proposal is *true* cannot. That needs the memories themselves,
+ * so this is the second half of the check and it is the half that catches
+ * the two ways a model loses a fact:
+ *
+ * - it merges two memories and keeps the substance of only one of them, or
+ * - it writes a new number, a new version or a new name that neither of the
+ *   memories ever said.
+ *
+ * A rephrasing is allowed. A rewrite that changes what the memory says is
+ * not: the memory is not the model's to change, and a proposal that quietly
+ * drops a fact is worse than no proposal at all.
+ *
+ * A correction is the one exception, and it is an exception by design: a
+ * supersede exists to say what the old memory got wrong, so it is allowed to
+ * name a version the card never named. What it may not do is become a
+ * different memory — see `crossCheckSupersede`.
+ *
+ * Returns the reason the proposal is not sound, or nothing when it is.
+ */
+export function crossCheckProposal(
+  proposal: ConsolidationProposal,
+  candidates: ConsolidationCandidate[],
+): string | undefined {
+  const cards = new Map<string, MemoryCard>()
+  for (const candidate of candidates) {
+    cards.set(candidate.left.id, candidate.left)
+    cards.set(candidate.right.id, candidate.right)
+  }
+  const target = cards.get(proposal.target)
+  if (!target) return undefined
+  const other = proposal.other ? cards.get(proposal.other) : undefined
+
+  if (proposal.kind === 'merge') {
+    if (!other) return undefined
+    // The pair the model was shown decides which side is the left one: the
+    // rejection has to name the card the reader can find.
+    const pair = candidates.find(
+      (candidate) =>
+        (candidate.left.id === proposal.target && candidate.right.id === proposal.other) ||
+        (candidate.left.id === proposal.other && candidate.right.id === proposal.target),
+    )
+    const left = pair ? pair.left : target
+    const right = pair ? pair.right : other
+
+    const leftTerms = ownTerms(left, right)
+    if (leftTerms.length >= MIN_TERMS_TO_CHECK) {
+      const coverage = coverageOf(leftTerms, proposal.body)
+      if (coverage < MIN_COVERAGE) {
+        return `the merged text drops what the left card said (coverage ${coverage.toFixed(2)} of its own terms)`
+      }
+    }
+    const rightTerms = ownTerms(right, left)
+    if (rightTerms.length >= MIN_TERMS_TO_CHECK) {
+      const coverage = coverageOf(rightTerms, proposal.body)
+      if (coverage < MIN_COVERAGE) {
+        return `the merged text drops what the right card said (coverage ${coverage.toFixed(2)} of its own terms)`
+      }
+    }
+
+    const invented = inventedFact(proposal.body, [left, right])
+    if (invented) return `the new text states a fact neither card mentions: ${invented}`
+
+    const limit = MAX_LENGTH_SHARE * (left.body.length + right.body.length)
+    if (proposal.body.length > limit) {
+      return `the merged text is much longer than the two memories it merges (${proposal.body.length} characters against ${limit.toFixed(0)}) — it reads like a new memory, not a merge`
+    }
+    return undefined
+  }
+
+  // A supersede replaces a memory with a corrected one, and an expand adds
+  // to a memory that was right. They are judged differently, because a
+  // correction is *meant* to say something the old memory did not.
+  if (proposal.kind === 'supersede') {
+    return crossCheckSupersede(proposal, target)
+  }
+
+  // An expand adds to a memory: the memory was right, and the fuller text has
+  // to keep saying it. A rephrasing is allowed — "the published name was
+  // changed" and "the name we publish under" say the same thing — but the
+  // facts of the memory have to survive, and the text may not bring a number,
+  // a version or a name that the memory never said.
+  const terms = salientTokens(`${target.title} ${target.body}`)
+  if (terms.length >= MIN_TERMS_TO_CHECK) {
+    const coverage = coverageOf(terms, proposal.body)
+    if (coverage < MIN_COVERAGE) {
+      return `the rewritten text drops what the target card said (coverage ${coverage.toFixed(2)} of its own terms)`
+    }
+  }
+
+  const invented = inventedFact(proposal.body, other ? [target, other] : [target])
+  if (invented) return `the new text states a fact the card does not mention: ${invented}`
+
+  const limit = EXPAND_MAX_LENGTH_SHARE * target.body.length
+  if (proposal.body.length > limit) {
+    return `the rewritten text is much longer than the memory it comes from (${proposal.body.length} characters against ${limit.toFixed(0)}) — it reads like a new memory`
+  }
+  return undefined
+}
+
+/**
+ * Check a correction against the memory it corrects.
+ *
+ * A correction is allowed to say what the old memory got wrong — that is the
+ * whole point of it — so the question is not whether the facts survived but
+ * whether it is still the *same* memory being corrected. A text that talks
+ * about something else is not a correction, it is a different memory wearing
+ * the old one's name.
+ *
+ * So the bar is a low one: a correction may change every fact it names, but
+ * it must still overlap the memory it corrects, and a little overlap is
+ * enough to show that it does. There is no invented-fact check here — a
+ * correction is allowed to name a version, a number or a name that the card
+ * never said, because that is what a correction is for.
+ *
+ * A correction may be fuller than the memory it replaces, but not without
+ * bound: a text that runs away from the length of the card is a new memory
+ * wearing the old one's name, and that is caught here as well.
+ */
+function crossCheckSupersede(proposal: ConsolidationProposal, target: MemoryCard): string | undefined {
+  const terms = salientTokens(`${target.title} ${target.body}`)
+  if (terms.length >= MIN_TERMS_TO_CHECK) {
+    const coverage = coverageOf(terms, proposal.body)
+    if (coverage < SUPERSEDE_MIN_COVERAGE) {
+      return `the new text is not about the same thing as the target card (coverage ${coverage.toFixed(2)} of its terms)`
+    }
+  }
+
+  const limit = EXPAND_MAX_LENGTH_SHARE * target.body.length
+  if (proposal.body.length > limit) {
+    return `the rewritten text is much longer than the memory it comes from (${proposal.body.length} characters against ${limit.toFixed(0)}) — it reads like a new memory`
+  }
+  return undefined
+}
+
+/**
+ * The terms one card says that the other card does not.
+ *
+ * These are the terms a merge has to carry over: the words that only one of
+ * the two memories knows, and that would be lost if the merged text was only
+ * a copy of the other one.
+ */
+function ownTerms(card: MemoryCard, other: MemoryCard): string[] {
+  const theirs = new Set(salientTokens(`${other.title} ${other.body}`))
+  return salientTokens(`${card.title} ${card.body}`).filter((term) => !theirs.has(term))
+}
+
+/**
+ * The first fact of a text that the source memories never said.
+ *
+ * The whole memory is looked at — title, body, aliases and the way it says
+ * to be checked — because a name may live in any of them.
+ */
+function inventedFact(body: string, sources: MemoryCard[]): string | undefined {
+  const known = new Set<string>()
+  for (const source of sources) {
+    const text = [source.title, source.body, source.aliases.join(' '), source.verification].join(' ')
+    for (const fact of factTokens(text)) known.add(fact)
+  }
+  for (const fact of factTokens(body)) {
+    if (!known.has(fact)) return fact
+  }
+  return undefined
 }
 
 /** Read a field that has to be text, and cut it to a length. */

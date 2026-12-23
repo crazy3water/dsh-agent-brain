@@ -7,7 +7,12 @@
  * pass never becomes an amendment.
  */
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
 
 const {
   DEFAULT_MAX_PAIRS,
@@ -19,6 +24,35 @@ const {
   selectConsolidationCandidates,
   tokenize,
 } = await import('../lib/index.js')
+
+/**
+ * The cross-checking helpers, built from source.
+ *
+ * The bundle the host loads only carries the exports the host needs, and the
+ * helpers that do the cross-checking are not among them. So the source is
+ * built here — the same way `scripts/build.mjs` builds it — and the result is
+ * imported.
+ */
+async function loadConsolidate() {
+  const dir = await mkdtemp(join(tmpdir(), 'brain-consolidate-'))
+  const outfile = join(dir, 'consolidate.mjs')
+  try {
+    await build({
+      entryPoints: [fileURLToPath(new URL('../src/host/dreaming/consolidate.ts', import.meta.url))],
+      outfile,
+      bundle: true,
+      format: 'esm',
+      platform: 'node',
+      target: 'node22',
+      logLevel: 'silent',
+    })
+    return await import(pathToFileURL(outfile).href)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+const { salientTokens, coverageOf, crossCheckProposal } = await loadConsolidate()
 
 /** One memory card, with only the fields the second layer looks at. */
 function card(overrides = {}) {
@@ -274,3 +308,286 @@ test('two proposals about the same memory do not share an id', () => {
   assert.equal(amendments.length, 2)
   assert.notEqual(amendments[0].id, amendments[1].id)
 })
+
+/**
+ * The content of a proposal, checked against the memories it talks about.
+ *
+ * The rules above only look at the shape of a proposal. These look at what it
+ * says: a merge that keeps the substance of one memory and drops the other
+ * is not a merge, and a text that names a version nobody ever said is not a
+ * memory.
+ *
+ * A correction is the exception. It is *meant* to name the version the old
+ * memory got wrong, so what it has to keep is the topic, not the facts.
+ */
+
+/** Two memories that say different things about the same package. */
+function pair() {
+  const left = card({
+    id: 'a',
+    title: 'the npm package',
+    body: 'the npm package is called dsh-agent-brain',
+  })
+  const right = card({
+    id: 'b',
+    title: 'the publish name',
+    body: 'the publish name is dsh-agent-brain',
+  })
+  return { left, right, candidates: [{ left, right, score: 0.8, reason: 'r' }] }
+}
+
+/** What the model answered, in the shape it answers in. */
+function answer(proposal) {
+  return JSON.stringify({ proposals: [proposal] })
+}
+
+test('the words that carry a fact are the numbers and the names', () => {
+  const tokens = salientTokens('BRAIN.md moved to 2.0 in 2026')
+  assert.ok(tokens.includes('2.0'), 'a version is a fact')
+  assert.ok(tokens.includes('2026'), 'a year is a fact')
+  assert.ok(tokens.includes('brain.md'), 'a file name is a fact')
+  assert.ok(tokens.includes('brain'), 'the parts of a file name are facts')
+  assert.ok(tokens.includes('md'), 'the parts of a file name are facts')
+})
+
+test('a coverage says how much of a card a text still says', () => {
+  const terms = salientTokens('the npm package is called dsh-agent-brain')
+  assert.equal(coverageOf(terms, 'the npm package is called dsh-agent-brain'), 1)
+  assert.ok(coverageOf(terms, 'the npm package') < 0.6, 'a text that says less is covered less')
+  assert.equal(coverageOf([], 'anything at all'), 1, 'there was nothing to lose')
+})
+
+test('a merge that drops what the left card said is rejected', () => {
+  const { candidates } = pair()
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'merge',
+      target: 'a',
+      other: 'b',
+      title: 'the publish name',
+      body: 'the publish name is dsh-agent-brain',
+      rationale: 'they say the same thing',
+    }),
+    candidates,
+  )
+  assert.equal(result.proposals.length, 0, 'the proposal is not kept')
+  assert.equal(result.rejected.length, 1)
+  assert.ok(result.rejected[0].includes('drops what the left card said'), result.rejected[0])
+})
+
+test('a merge that keeps what both cards said is kept', () => {
+  const left = card({
+    id: 'a',
+    title: 'the npm package',
+    body: 'the npm package is called dsh-agent-brain and it lives on the npm registry',
+  })
+  const right = card({
+    id: 'b',
+    title: 'the publish name',
+    body: 'the publish name is dsh-agent-brain and the version is 0.1.0',
+  })
+  const candidates = [{ left, right, score: 0.8, reason: 'r' }]
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'merge',
+      target: 'a',
+      other: 'b',
+      title: 'the npm package and the publish name',
+      body:
+        'the npm package is called dsh-agent-brain and it lives on the npm registry; ' +
+        'the publish name is dsh-agent-brain and the version is 0.1.0',
+      rationale: 'they say the same thing',
+    }),
+    candidates,
+  )
+  assert.equal(result.rejected.length, 0, result.rejected.join('; '))
+  assert.equal(result.proposals.length, 1)
+  assert.equal(result.proposals[0].kind, 'merge')
+})
+
+test('a merge that states a fact neither card mentions is rejected', () => {
+  const { candidates } = pair()
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'merge',
+      target: 'a',
+      other: 'b',
+      title: 'the npm package',
+      body: 'the npm package is called dsh-agent-brain and the version is 2.0',
+      rationale: 'they say the same thing',
+    }),
+    candidates,
+  )
+  assert.equal(result.proposals.length, 0, 'the proposal is not kept')
+  assert.ok(result.rejected[0].includes('states a fact neither card mentions: 2.0'), result.rejected[0])
+})
+
+test('a short sentence is not measured for coverage', () => {
+  const left = card({ id: 'a', title: 'tea', body: 'we drink tea' })
+  const right = card({ id: 'b', title: 'coffee', body: 'we drink coffee' })
+  const candidates = [{ left, right, score: 0.8, reason: 'r' }]
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'merge',
+      target: 'a',
+      other: 'b',
+      title: 'tea',
+      body: 'we drink tea',
+      rationale: 'they are both drinks',
+    }),
+    candidates,
+  )
+  assert.equal(result.rejected.length, 0, result.rejected.join('; '))
+  assert.equal(result.proposals.length, 1, 'a short sentence is not a lost fact')
+})
+
+test('an expand that drops what the target card said is rejected', () => {
+  const { left, candidates } = pair()
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'expand',
+      target: 'a',
+      title: 'the npm package',
+      body: 'the npm package is nice',
+      rationale: 'it says more',
+    }),
+    candidates,
+  )
+  assert.equal(result.proposals.length, 0, 'the proposal is not kept')
+  assert.ok(result.rejected[0].includes('drops what the target card said'), result.rejected[0])
+  assert.ok(left.id === 'a', 'the memory itself is untouched')
+})
+
+test('a supersede that is about a different thing is rejected', () => {
+  const left = card({
+    id: 'a',
+    title: 'the npm registry',
+    body: 'the npm registry is npmjs and the version is 0.1.0 and the scope is public',
+  })
+  const right = card({ id: 'b', title: 'the registry', body: 'the registry moved to npmjs' })
+  const candidates = [{ left, right, score: 0.8, reason: 'r' }]
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'supersede',
+      target: 'a',
+      other: 'b',
+      title: 'the tea recipe',
+      body: 'the tea recipe uses water that is not too hot',
+      rationale: 'the newer memory replaces the older one',
+    }),
+    candidates,
+  )
+  assert.equal(result.proposals.length, 0, 'the proposal is not kept')
+  assert.equal(result.rejected.length, 1)
+  assert.ok(result.rejected[0].includes('not about the same thing'), result.rejected[0])
+})
+
+test('a supersede that corrects the version number is kept', () => {
+  const left = card({
+    id: 'a',
+    title: 'the node version',
+    body: 'we run on Node 22',
+  })
+  const right = card({ id: 'b', title: 'the node version', body: 'we run on Node 24' })
+  const candidates = [{ left, right, score: 0.8, reason: 'r' }]
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'supersede',
+      target: 'a',
+      other: 'b',
+      title: 'the node version',
+      body: 'we run on Node 24',
+      rationale: 'the newer memory says a different version',
+    }),
+    candidates,
+  )
+  assert.equal(result.rejected.length, 0, result.rejected.join('; '))
+  assert.equal(result.proposals.length, 1, 'a correction is what a supersede is for')
+})
+
+test('a supersede that changes the number does not trip the invented-fact check', () => {
+  const left = card({
+    id: 'a',
+    title: 'the npm registry',
+    body: 'the npm registry is npmjs and the scope is public',
+  })
+  const right = card({ id: 'b', title: 'the npm registry', body: 'the npm registry is npmjs' })
+  const candidates = [{ left, right, score: 0.8, reason: 'r' }]
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'supersede',
+      target: 'a',
+      other: 'b',
+      title: 'the npm registry',
+      body: 'the npm registry is npmjs and the version is 2.0',
+      rationale: 'the newer memory says which version is published',
+    }),
+    candidates,
+  )
+  assert.equal(result.rejected.length, 0, result.rejected.join('; '))
+  assert.equal(result.proposals.length, 1, 'a correction may name a version the card never said')
+})
+
+test('a supersede that drops the topic entirely is rejected', () => {
+  const left = card({
+    id: 'a',
+    title: 'the staging server',
+    body: 'the staging server runs on port 8080',
+  })
+  const right = card({ id: 'b', title: 'the server', body: 'the server moved to a new host' })
+  const candidates = [{ left, right, score: 0.8, reason: 'r' }]
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'supersede',
+      target: 'a',
+      other: 'b',
+      title: 'the office plants',
+      body: 'the office plants need watering on fridays',
+      rationale: 'the newer memory replaces the older one',
+    }),
+    candidates,
+  )
+  assert.equal(result.proposals.length, 0, 'the proposal is not kept')
+  assert.equal(result.rejected.length, 1)
+  assert.ok(result.rejected[0].includes('not about the same thing'), result.rejected[0])
+})
+
+test('the cross-check names the card whose facts were lost', () => {
+  const { candidates } = pair()
+  const reason = crossCheckProposal(
+    {
+      kind: 'merge',
+      target: 'a',
+      other: 'b',
+      title: 'the publish name',
+      body: 'the publish name is dsh-agent-brain',
+      rationale: 'they say the same thing',
+    },
+    candidates,
+  )
+  assert.ok(reason?.includes('left card'), reason)
+})
+
+test('a text that says the same thing in other words is kept', () => {
+  const left = card({
+    id: 'a',
+    title: 'the npm package',
+    body: 'the npm package is called dsh-agent-brain',
+  })
+  const right = card({ id: 'b', title: 'the publish name', body: 'the publish name is dsh-agent-brain' })
+  const candidates = [{ left, right, score: 0.8, reason: 'r' }]
+  const result = parseConsolidationReply(
+    answer({
+      kind: 'supersede',
+      target: 'a',
+      other: 'b',
+      title: 'the npm package',
+      body: 'the npm package is called dsh-agent-brain, and it is published under that name',
+      rationale: 'the newer memory says it better',
+    }),
+    candidates,
+  )
+  assert.equal(result.rejected.length, 0, result.rejected.join('; '))
+  assert.equal(result.proposals.length, 1, 'saying it in other words is not losing it')
+})
+

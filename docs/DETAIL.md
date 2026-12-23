@@ -51,9 +51,10 @@ system prompt:
 
 ```
 <brain-identity>
-本会话绑定的大脑：{name}（brain id: {id}）。
-以下内容是该大脑的身份与规矩，是本会话的常驻指令。
-它由人维护；修改它需要新建会话才会生效。
+The brain bound to this session: {name} (brain id: {id}).
+The content below is the identity and the rules of this brain; it is a standing instruction for this session.
+It is maintained by a human; a change takes effect in the next session.
+The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.
 --- BEGIN BRAIN ---
 {BRAIN.md contents}
 --- END BRAIN ---
@@ -85,6 +86,31 @@ why it is worth keeping, and the session it came from. Approving moves it to
 The prompt carries the **index** — one line per memory, the hottest first —
 and `recall_memory` fetches the body. Nothing is fetched that the model did
 not ask for, and every fetch is recorded.
+
+Two things about a memory are worth reading carefully in the panel:
+
+- **Where it came from.** Every memory says whether the conversation it was
+  taken from is still on this machine. When it is not, the panel says so in
+  plain words: the memory itself is intact, but the original words cannot be
+  quoted any more. A memory whose origin cannot be checked at all is marked
+  *unknown* rather than accused.
+- **Whether it is in force.** A human can approve a memory in the middle of a
+  conversation. The memory is real from that moment on, but the session did
+  not start with it — so it is not part of what the model was given when the
+  session began. It becomes standing knowledge in the next session, and the
+  recall tells the model which of the two it is looking at.
+
+### Moving a brain
+
+A brain is a directory: the identity file, the memory cards, the index and the
+git history that explains how the cards got that way. So it travels.
+
+The panel has the other half of that story. **Scan this machine** reports the
+brains that are on disk but not registered — a brain copied by hand used to
+exist in a directory and nowhere else — and registers them on request;
+**Export** writes one `.tar.gz` with the history included; **Import** brings
+one back, checks that it really is a brain, and registers it. An import never
+overwrites a brain that is already there.
 
 ## Dreaming
 
@@ -131,12 +157,18 @@ not touched until you keep it. The answer is checked before it is believed —
 a proposal about a card that was not on the table is dropped. If the model
 cannot be reached, the rules dream alone.
 
+A merge is checked against the two cards it claims to merge: it has to keep
+the facts of both, it may not state a fact that neither card mentions, and it
+may not quietly grow into a different memory. A proposal that fails is
+rejected with the reason, next to the ones the model wrote.
+
 ## Where your data lives
 
 | Thing | Where |
 |---|---|
 | Brain assets | `~/.agents/brain/<id>/` — override with `DSH_AGENTS_HOME` |
 | SQLite library | `$DSH_HOME/storages/brain/brain.db` — override with `DSH_HOME` or a `databasePath` option |
+| Exported archives | `~/.agents/brain-exports/<id>-<time>.tar.gz` — the panel can write them anywhere you name |
 
 The SQLite file is only an index: who exists, which session is bound to which
 brain, what happened. The brain itself is the directory, so the assets survive
@@ -159,6 +191,11 @@ a lost session, a moved profile or a new machine.
 - **The ledger is an index of decisions, not a transcript.** It records what
   was injected, edited, bound, proposed, approved or blocked; it does not keep
   the conversation.
+- **A moved brain has to be registered.** The directory travels; the ledger of
+  known brains does not. The panel's scan is how a copied brain comes back into
+  the list.
+- **An export is a copy, not a link.** Importing the same archive twice gives
+  two brains; an import never overwrites one that already exists.
 
 ## Read more
 

@@ -46,9 +46,10 @@
 
 ```
 <brain-identity>
-本会话绑定的大脑：{name}（brain id: {id}）。
-以下内容是该大脑的身份与规矩，是本会话的常驻指令。
-它由人维护；修改它需要新建会话才会生效。
+The brain bound to this session: {name} (brain id: {id}).
+The content below is the identity and the rules of this brain; it is a standing instruction for this session.
+It is maintained by a human; a change takes effect in the next session.
+The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.
 --- BEGIN BRAIN ---
 {BRAIN.md contents}
 --- END BRAIN ---
@@ -76,6 +77,25 @@ proposals/    模型提议、等人裁决的记忆
 
 提示词里带的是**索引**——每条记忆一行，最热的排最前——正文由
 `recall_memory` 去取。模型没要过的不会被取走，每一次取用都有记录。
+
+面板里关于一条记忆，有两件事值得慢慢看：
+
+- **它从哪来。** 每条记忆都会说明：它出自的那场对话还在不在本机。不在，就用
+  大白话说出来——记忆本身完好，只是原话再也引不出来了。至于压根查不了的，
+  标的是**未知**，不是失窃：插件不会替自己没找过的地方作证。
+- **它生不生效。** 人在对话进行到一半时批准了一条记忆——从那一刻起它是真的，
+  但这个会话开头时模型拿到的并不是它。它要到下个会话才是常驻知识；召回的时候，
+  工具会告诉模型眼前这条属于哪一种。
+
+### 搬一个大脑
+
+大脑就是一个目录：身份文件、记忆卡片、索引，以及解释这些卡片怎么变成现在这样的
+git 历史。所以它是能搬的。
+
+面板里有这故事的后半段。**扫描本机**会报出「在磁盘上但没登记」的大脑——手工
+拷过来的大脑以前只躺在目录里、哪儿都没登记——由你点头才登记；**导出**写出一个
+带历史的 `.tar.gz`；**导入**把压缩包解回来，先确认它确实是个大脑，再登记。
+导入绝不会盖掉已经在那里的大脑。
 
 ## 做梦
 
@@ -114,12 +134,17 @@ dreamMaxPairs: 8             # 一次给模型看几对
 记忆在你点头之前一个字节都不改。回答先被检查再被相信——指了不在桌上的卡片会被
 丢掉。模型叫不通的时候，规则自己做梦。
 
+合并提议还要和它声称要合并的那两张卡片对账：两边的关键事实都得留住，不能说出
+两张卡都没提过的事，也不能悄悄长成另一条记忆。对不上账的提议会被驳回，理由就
+写在模型自己写的那几条旁边。
+
 ## 数据存在哪
 
 | 东西 | 位置 |
 |---|---|
 | 大脑资产 | `~/.agents/brain/<id>/`——可用 `DSH_AGENTS_HOME` 改 |
 | SQLite 库 | `$DSH_HOME/storages/brain/brain.db`——可用 `DSH_HOME` 或 `databasePath` 配置项改 |
+| 导出的压缩包 | `~/.agents/brain-exports/<id>-<时间>.tar.gz`——面板也可以写到你指定的任意路径 |
 
 SQLite 只是一本索引：谁存在、哪个会话绑了哪个大脑、发生过什么。大脑本身是那个
 目录，所以会话丢了、profile 换了、机器换了，资产还在。
@@ -136,6 +161,10 @@ SQLite 只是一本索引：谁存在、哪个会话绑了哪个大脑、发生�
 - **一条记忆要两个别名。** 一种问法不算一种找法，只有一个问法的提议会被拒绝。
 - **账本是决定记录，不是会话记录。** 它记的是注入了什么、改了什么、绑了什么、
   提议了什么、批准了什么、拦了什么，不保存对话内容。
+- **搬来的大脑要登记。** 目录会旅行，账本不会；面板里的扫描就是让拷过来的大脑
+  重新回到列表的办法。
+- **导出是拷贝，不是链接。** 同一个压缩包导入两次会得到两个大脑；导入绝不会
+  盖掉已经存在的大脑。
 
 ## 继续了解
 

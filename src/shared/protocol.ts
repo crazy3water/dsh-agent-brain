@@ -80,6 +80,24 @@ export interface WireCard {
   /** `hot`, `warm` or `cold`. */
   state: string
   lastRecalledAt: string
+  /**
+   * When a human approved this memory, if it was ever approved through the
+   * panel.
+   *
+   * Approval is not effect: a memory approved after a session began is not
+   * part of that session's standing knowledge. The timestamp is what lets the
+   * host say so instead of leaving the model to believe that a rule it was
+   * handed a minute ago is a rule it has always followed.
+   */
+  approvedAt?: string
+  /**
+   * Whether the conversation this memory came from is still on this machine.
+   *
+   * `local` means it is here, `missing` means this machine can be asked and
+   * the conversation is gone, and `unknown` means the machine cannot answer.
+   * An unknown is never a claim against the memory.
+   */
+  sourceState?: 'local' | 'missing' | 'unknown'
   /** The memory itself. */
   body: string
   /** The card this proposal amends, when it is an amendment. */
@@ -120,6 +138,61 @@ export interface WireDreamResult extends WireDreamPlan {
   notes: string[]
 }
 
+/**
+ * A brain directory found on disk that the library does not know yet.
+ *
+ * This is what a brain looks like after it was copied onto a machine: the
+ * directory is there in full, and the database has never heard of it.
+ */
+export interface WireUnregisteredBrain {
+  /** The directory name under the brains root; also the brain id. */
+  id: string
+  /** The brain's name, when its metadata could be read. */
+  name: string
+  /** The brain's description, when its metadata could be read. */
+  description: string
+  /** Absolute path of the brain's directory. */
+  root: string
+  /** Whether the directory is a git repository with history. */
+  git: boolean
+}
+
+/** What the disk holds and what the database knows. */
+export interface WireBrainScan {
+  /** Brains on disk that the database does not list yet. */
+  unregistered: WireUnregisteredBrain[]
+  /** Registered brains whose directory is gone. */
+  missing: { id: string; name: string; root: string }[]
+  /** How many brains the database lists. */
+  registered: number
+}
+
+/** What an import did. */
+export interface WireBrainImport {
+  /** The id of the restored brain. */
+  id: string
+  /** The brain's name. */
+  name: string
+  /** Absolute path of the restored brain directory. */
+  root: string
+  /** How many files were restored. */
+  files: number
+  /** Whether the library lists the brain now. */
+  registered: boolean
+}
+
+/** What an export did. */
+export interface WireBrainExport {
+  /** The id of the exported brain. */
+  id: string
+  /** Absolute path of the written archive. */
+  path: string
+  /** Size of the archive in bytes. */
+  bytes: number
+  /** How many files the archive holds. */
+  files: number
+}
+
 /** Uniform envelope used by every route. */
 export interface WireEnvelope<T> {
   ok: boolean
@@ -156,6 +229,7 @@ export function buildInjectionBlock(
     `The brain bound to this session: ${brain.name} (${brainMarker(brain.id)}).`,
     'The content below is the identity and the rules of this brain; it is a standing instruction for this session.',
     'It is maintained by a human; a change takes effect in the next session.',
+    'The same rule holds for the memories: approved is not in force. A memory a human approves during this session becomes standing knowledge in the next session, not in this one.',
     '--- BEGIN BRAIN ---',
     body,
     '--- END BRAIN ---',
@@ -183,6 +257,7 @@ export function buildIndexBlock(index: string, maxBytes = BRAIN_INDEX_MAX_BYTES)
     '<brain-index>',
     'The memories this brain already holds, one line each. This list is a clue, not the memory:',
     'fetch the one you need with `recall_memory` before you rely on it, and never quote a line as if it were the memory.',
+    'Every line below was standing before this session began; a memory approved during this session joins the list in the next one.',
   ]
   const footer = '</brain-index>'
 
