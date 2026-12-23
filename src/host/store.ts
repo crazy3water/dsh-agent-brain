@@ -137,6 +137,19 @@ export class BrainStore {
     return rows.map(rowToBinding)
   }
 
+  /**
+   * Every binding, newest first.
+   *
+   * The panel needs the whole map — which session carries which brain — and
+   * not one brain's share of it, so the listing is not filtered by brain.
+   */
+  listAllBindings(): BindingRow[] {
+    const rows = this.db
+      .prepare('SELECT * FROM session_bindings ORDER BY created_at DESC')
+      .all() as unknown as Array<Record<string, unknown>>
+    return rows.map(rowToBinding)
+  }
+
   /** How many sessions are bound to a brain. */
   countBindings(brainId: string): number {
     const row = this.db

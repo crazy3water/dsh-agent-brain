@@ -24,13 +24,37 @@ import { readBrainFile } from './brains'
 import { projectionLines } from './cards'
 import type { BrainStore } from './store'
 import { BRAIN_CONTEXT_NAME, installChannelWatcher } from './takeover'
-import type { ChannelWatcher } from './takeover'
+import type { ChannelState, ChannelWatcher } from './takeover'
 
 /** The tools that can change a file. */
 const FILE_MUTATION_TOOLS = new Set(['write', 'edit', 'apply_patch'])
 
 /** The name of the prompt section this plugin owns. */
 export const BRAIN_SECTION_NAME = 'dsh-agent-brain:identity'
+
+/**
+ * What the host is told when an injection goes in or changes.
+ *
+ * The installer knows two things the ledger alone cannot answer right now:
+ * whether this brain is reaching the model, and since when. Both are handed
+ * over instead of being kept inside the installer, so the panel can answer
+ * "is this session actually carrying its brain?" without guessing.
+ */
+export interface BrainInjectionHooks {
+  /** Called once the brain is installed on the agent. */
+  onInstalled?: (info: {
+    /** The session the injection belongs to. */
+    sessionId: string
+    /** The brain the session carries. */
+    brainId: string
+    /** How many bytes of brain text the session carries. */
+    bytes: number
+    /** When the injection was installed. */
+    injectedAt: number
+  }) => void
+  /** Called whenever the liveness of the two channels changes. */
+  onChannelState?: (state: ChannelState) => void
+}
 
 /**
  * The minimum an agent has to offer for the injection to be installed.
@@ -59,6 +83,7 @@ export function installBrainInjection(
   ctx: Context,
   store: BrainStore,
   agent: AgentLike,
+  hooks: BrainInjectionHooks = {},
 ): (() => void) | undefined {
   const sessionId = agent.session.id
   const binding = store.getBinding(sessionId)
@@ -123,6 +148,7 @@ export function installBrainInjection(
       brainId: brain.id,
       marker,
       contextName: BRAIN_CONTEXT_NAME,
+      ...(hooks.onChannelState ? { onChange: hooks.onChannelState } : {}),
     })
     if (disposed) {
       created.dispose()
@@ -142,6 +168,8 @@ export function installBrainInjection(
       channels: ['section', 'context'],
     }),
   })
+
+  hooks.onInstalled?.({ sessionId, brainId: brain.id, bytes, injectedAt: Date.now() })
 
   ctx.logger?.info?.(
     `dsh-agent-brain: session ${sessionId} carries brain ${brain.id} (${bytes} bytes, two channels)`,

@@ -170,6 +170,39 @@ conversation. The memory is real from that moment on, but the session did not
 start with it, so it is not part of what the model was given when the session
 began. It becomes standing knowledge in the next session.
 
+### When the brain does not arrive
+
+A binding is a promise. Carrying the brain is the proof, and the two can come
+apart in ways nothing else would notice:
+
+- **The plugin loaded late.** A session that was already running when the
+  plugin was installed — or when it was reloaded — never saw the `agent/created`
+  event, so it kept its binding and silently lost its brain. The agent keeps
+  answering, the panel keeps showing a bound brain, and the model has amnesia.
+- **Somebody else took the section.** A preset whose persona is marked
+  *complete* replaces every other prompt section. The brain is still installed,
+  still in the ledger, and no longer in the prompt.
+
+So the host keeps a live picture of every injection it installed, and does two
+things with it:
+
+- **The sweep.** When the plugin loads, it walks the sessions that are still
+  alive and puts the brain back on the ones that are bound but not carrying it.
+  The repair is written to the ledger as `inject.repaired`.
+- **The absence.** A session that cannot be given its brain is written down as
+  `inject.absent` — an entry that says *this session is bound to a brain and
+  does not have it*, rather than leaving the failure to be inferred.
+
+The manager shows the truth per session: **carrying** or **not carrying**, with
+the reason — the brain never reached it, the installation failed, another
+prompt section took its place, the runtime-context channel died, or the session
+is simply not running.
+
+One limit is stated rather than papered over: the sweep can restore the
+plugin's own channels, but it cannot win against a *complete* prompt section
+that another plugin put in front of the model. That case is reported, not
+fought.
+
 ## Dreaming
 
 A brain that only ever grows is a landfill. The dreaming pass is the part of
@@ -305,7 +338,8 @@ directory. Everything goes through `/api/dsh-agent-brain/*`:
 `bind-session` · `unbind-session` · `session-binding` · `audit` ·
 `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` ·
 `projection` · `dream-plan` · `dream` · `client-log` ·
-`scan-brains` · `adopt-brains` · `export-brain` · `import-brain`
+`scan-brains` · `adopt-brains` · `export-brain` · `import-brain` ·
+`injection-status`
 
 One envelope for all of them: `{ ok: true, value }` or
 `{ ok: false, error: { code, message } }`.

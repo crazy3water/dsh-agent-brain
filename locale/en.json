@@ -95,5 +95,19 @@
   "panel.exported": "{name} written to {path}",
   "panel.imported": "{name} restored, {count} files",
   "panel.memory.sourceMissing": "The conversation this memory came from is not on this machine. The memory itself is intact, but the original words cannot be quoted.",
-  "panel.memory.approvedAt": "Approved at"
+  "panel.memory.approvedAt": "Approved at",
+  "panel.injections": "Sessions",
+  "panel.injectionsEmpty": "No session is bound to a brain.",
+  "panel.injection.on": "carrying",
+  "panel.injection.off": "not carrying",
+  "panel.injection.session": "Session",
+  "panel.injection.size": "{size} bytes",
+  "panel.injection.since": "since {when}",
+  "panel.injection.reason.install-failed": "The brain could not be installed on this session.",
+  "panel.injection.reason.takeover": "Another prompt section took the brain's place.",
+  "panel.injection.reason.context-lost": "The session stopped carrying the runtime context.",
+  "panel.injection.reason.not-running": "The session is not running, so nothing is being sent to a model.",
+  "panel.injection.reason.never-installed": "The brain never reached this session.",
+  "audit.inject.absent": "Brain not installed",
+  "audit.inject.repaired": "Brain repaired"
 }

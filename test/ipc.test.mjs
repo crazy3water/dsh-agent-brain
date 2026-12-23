@@ -87,6 +87,7 @@ test('every route lives under the plugin prefix', async () => {
       '/api/dsh-agent-brain/export-brain',
       '/api/dsh-agent-brain/get-brain',
       '/api/dsh-agent-brain/import-brain',
+      '/api/dsh-agent-brain/injection-status',
       '/api/dsh-agent-brain/list-brains',
       '/api/dsh-agent-brain/list-cards',
       '/api/dsh-agent-brain/list-proposals',
@@ -246,6 +247,23 @@ test('an import without an archive is refused with a stable code', async () => {
     const refused = await post('import-brain', {})
     assert.equal(refused.status, 400)
     assert.equal(refused.payload.error.code, 'dsh-agent-brain/bad-request')
+  })
+})
+
+test('the panel can ask whether the sessions are carrying their brain', async () => {
+  await withRoutes(async ({ post, library }) => {
+    const created = await post('create-brain', { name: 'Editor', description: '' })
+    const brainId = created.payload.value.brain.id
+    const bound = await post('bind-session', { sessionId: 'session-status', brainId })
+    assert.equal(bound.status, 200)
+
+    const status = await post('injection-status', {})
+    assert.equal(status.status, 200)
+    assert.equal(status.payload.value.sessions.length, 1)
+    assert.equal(status.payload.value.sessions[0].sessionId, 'session-status')
+    assert.equal(status.payload.value.sessions[0].brainId, brainId)
+    assert.equal(status.payload.value.sessions[0].injected, false)
+    assert.equal(status.payload.value.sessions[0].reason, 'never-installed')
   })
 })
 

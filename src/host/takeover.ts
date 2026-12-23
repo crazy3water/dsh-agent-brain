@@ -56,6 +56,31 @@ export interface ChannelWatcherOptions {
   marker: string
   /** The name of this plugin's contribution to the runtime context. */
   contextName: string
+  /**
+   * Called whenever the liveness of the two channels changes.
+   *
+   * The ledger says what happened; this says what is true right now. The host
+   * keeps both: the panel needs to answer "is this session's brain actually
+   * reaching the model?" without replaying the whole ledger.
+   */
+  onChange?: (state: ChannelState) => void
+}
+
+/**
+ * Why the brain is not reaching the model, when it is not.
+ *
+ * The reasons are stable strings so the panel can translate them and the host
+ * can store them next to a session.
+ *
+ * @param state - what the watcher knows about the two channels.
+ * @returns the reason, or `undefined` when nothing is known to be wrong.
+ */
+export function describeChannelState(
+  state: ChannelState,
+): 'takeover' | 'context-lost' | undefined {
+  if (state.section === false) return 'takeover'
+  if (state.context === false) return 'context-lost'
+  return undefined
 }
 
 /**
@@ -111,6 +136,7 @@ export function installChannelWatcher(
       const alive = messageText(event.data.message).includes(options.marker)
       if (alive === state.section) return
       state.section = alive
+      options.onChange?.(state)
       if (!alive) {
         if (lost.section) return
         lost.section = true
@@ -133,6 +159,7 @@ export function installChannelWatcher(
       const alive = sections.some(entry => entry?.name === options.contextName)
       if (alive === state.context) return
       state.context = alive
+      options.onChange?.(state)
       if (!alive) {
         if (lost.context) return
         lost.context = true

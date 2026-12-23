@@ -19,6 +19,7 @@ import type {
   WireCard,
   WireDreamPlan,
   WireDreamResult,
+  WireInjectionStatus,
   WireUnregisteredBrain,
 } from '../shared/protocol'
 import {
@@ -47,6 +48,7 @@ import { CardError } from './card-error'
 import { planDreaming } from './dreaming/pass'
 import type { DreamAmendmentPlan, DreamPlan } from './dreaming/pass'
 import { runDreaming } from './dreaming/run'
+import type { InjectionRegistry } from './injections'
 import { brainsRoot, resolveAgentsHome } from './paths'
 import { discoverBrains, packBrain, readBrainMeta, restoreBrain } from './portability'
 import type { SessionProbe, SourceOrigin } from './provenance'
@@ -78,6 +80,15 @@ export interface BrainLibraryOptions {
    * guessing.
    */
   readonly locator?: SessionProbe
+  /**
+   * The brains that are reaching the model right now.
+   *
+   * The registry is what turns "the session is bound to a brain" into "the
+   * session is carrying that brain". It is optional: without one the library
+   * can still answer from the ledger, but it can only say what happened, not
+   * what is true.
+   */
+  readonly injections?: InjectionRegistry
 }
 
 /** What the model was asked, and what it said. */
@@ -249,6 +260,55 @@ export class BrainLibrary {
       if (row.kind === 'inject') return row.createdAt
     }
     return undefined
+  }
+
+  /**
+   * What every bound session is doing with its brain right now.
+   *
+   * A binding says which brain a session was given; it does not say whether
+   * that brain ever arrived. The answer comes from the registry of live
+   * injections, and where the registry has nothing to say — the session is
+   * not running, or the plugin was reloaded after the session started — the
+   * ledger is asked instead, so the panel never shows a blank where it could
+   * show a reason.
+   */
+  injectionStatus(): WireInjectionStatus[] {
+    const live = new Map((this.options.injections?.list() ?? []).map(record => [record.sessionId, record]))
+    return this.store.listAllBindings().map(binding => {
+      const brain = this.store.getBrain(binding.brainId)
+      const record = live.get(binding.sessionId)
+      const base = {
+        sessionId: binding.sessionId,
+        brainId: binding.brainId,
+        brainName: brain?.name ?? binding.brainId,
+      }
+      if (record) {
+        return {
+          ...base,
+          injected: record.healthy,
+          bytes: record.bytes,
+          injectedAt: record.injectedAt,
+          ...(record.reason ? { reason: record.reason } : {}),
+        }
+      }
+      return { ...base, injected: false, reason: this.absenceReason(binding.sessionId) }
+    })
+  }
+
+  /**
+   * Why a session is not carrying its brain, when it is not running.
+   *
+   * The ledger is read newest first, so the first thing that matches is the
+   * last thing that happened to the session.
+   */
+  private absenceReason(sessionId: string): WireInjectionStatus['reason'] {
+    for (const row of this.store.listAudit({ sessionId, limit: 200 })) {
+      if (row.kind === 'inject.absent') return 'install-failed'
+      if (row.kind === 'inject.takeover') return 'takeover'
+      if (row.kind === 'inject.lost') return 'context-lost'
+      if (row.kind === 'inject') return 'not-running'
+    }
+    return 'never-installed'
   }
 
   /** The audit trail, newest first. */

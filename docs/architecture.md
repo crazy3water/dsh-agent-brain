@@ -273,6 +273,56 @@ The watermark is `brain id: <id>` — the plugin puts it in the block it builds
 (`brainMarker()` in `src/shared/protocol.ts`) and looks for it in the committed
 prompt.
 
+## The ledger says what happened; the registry says what is true
+
+A takeover is a fact about the past: it happened, it is in the ledger, and it
+stays there. But the question a human asks in the sidebar is about the
+present — *is this session carrying its brain right now?* — and that question
+cannot be answered by replaying a ledger, because a session that never got a
+brain at all has no ledger entry either.
+
+So the host keeps a second, in-memory picture (`src/host/injections.ts`):
+
+| Record | Written by | Answers |
+| --- | --- | --- |
+| `InjectionRegistry` | `installBrainInjection()` on success, `installChannelWatcher()` on every channel transition | is this brain reaching the model, and since when |
+| `inject.absent` (ledger) | `apply()` when a bound session could not be given its brain | this session is bound to a brain and does not have it |
+| `inject.repaired` (ledger) | `apply()` when the sweep put the brain back | the plugin loaded late and fixed it |
+
+The registry is deliberately in-memory: it describes the current process, not
+the past. Everything that must outlive the process is in the ledger instead.
+
+### The sweep
+
+The plugin only sees `agent/created` for sessions that start *after* it is
+loaded. A session that was already running — or one that outlived a reload of
+the plugin — keeps its binding and silently loses its brain. `apply()` therefore
+walks the live agents when it loads and installs the brain on the ones that are
+bound but not carrying it:
+
+```
+load ──► sweep()                     # the agents service is ready
+     └─► ctx.inject(['agents'], sweep)  # it showed up later
+```
+
+The sweep is idempotent (an agent that already carries an injection is
+skipped), and it never touches a session that has no binding — a session with
+no brain has nothing to be missing.
+
+The decision itself lives in `src/host/sweep.ts` and is a pure function
+(`agentsMissingBrain`): which live agents need a brain. Deciding is separated
+from doing, because deciding is the part that can be wrong in a way that
+matters — installing twice, or installing on a session that never asked for
+one — and it is the part that is worth testing.
+
+### What the sweep cannot do
+
+It cannot put back a section that another plugin replaced with a *complete*
+prompt section: that plugin owns the whole prompt, and the brain's section is
+gone from the assembled result, not merely hidden. The registry reports that
+state (`reason: 'takeover'`), the panel shows it, and the plugin does not
+pretend the repair succeeded.
+
 ## Byte stability
 
 The provider caches the prompt prefix. A prefix that changes every turn — by
@@ -700,6 +750,7 @@ envelope:
 | `adopt-brains` | — | `{ registered, missing }` — the unregistered ones, now registered |
 | `export-brain` | `{ id, path? }` | `{ id, path, files, bytes }` — one `.tar.gz` with the history |
 | `import-brain` | `{ path\|archiveBase64, id?, overwrite? }` | `{ id, name, root, files, registered }` |
+| `injection-status` | — | `{ sessions }` — per session: is the brain reaching the model right now, and why not |
 
 Error codes are stable strings: `dsh-agent-brain/bad-json`, `dsh-agent-brain/bad-request`,
 `brain/not-found`, `brain/exists`, `brain/bad-name`, `brain/too-large`,
@@ -723,6 +774,8 @@ src/
 │   ├── brains.ts         the asset directory: create, read, write, commit
 │   ├── inject.ts         the injection and the guard
 │   ├── takeover.ts       the channel watcher: notices when the brain is taken away
+│   ├── injections.ts     the live picture: which brains are reaching the model now
+│   ├── sweep.ts          the repair: which live sessions are missing their brain
 │   ├── card.ts           the card contract: fields, validation, serialisation
 │   ├── card-error.ts     the card error codes
 │   ├── cards.ts          the hippocampus on disk: memory/, proposals/, INDEX.md

@@ -106,6 +106,22 @@ dsh plugin --profile web add /path/to/dsh-agent-brain
 
 还有一件事，面板、提示词、工具三边口径一致：**批准不等于生效。** 人在对话进行到一半时批准了一条记忆——从那一刻起它是真的，但这个会话开头时模型拿到的并不是它。它要到下个会话才是standing knowledge。
 
+### 大脑没到的时候
+
+绑定是一句承诺，携带大脑才是证据。两者会分家，而且分家的时候没有别的地方会吭声：
+
+- **插件加载晚了。** 会话在插件装上（或重载）之前就已经在跑，它没等到 `agent/created`，于是绑定还在、大脑没了。模型照常回答，面板照常显示「已绑定」，而模型已经失忆。
+- **被别人抢了位置。** 某个 preset 的人格被标成 *complete*，它会顶掉所有别的提示词段落。大脑还装着、在账本里，却不在提示词里了。
+
+所以宿主会留一份「此刻哪些注入还活着」的账，并拿它做两件事：
+
+- **补装。** 插件加载时，把还活着的会话走一遍，给那些「有绑定、没携带」的会话把大脑补回去。补装写进账本，标记为 `inject.repaired`。
+- **记缺。** 补不上的会话，写成 `inject.absent`——这一条说的是「这个会话绑了大脑，却没有大脑」，而不是让人自己去推断。
+
+管理器按会话显示真相：**正在携带** 还是 **没有携带**，并给出原因——大脑从未到达、安装失败、被别的提示词段落顶掉、运行时上下文通道断了，或者这个会话压根没在跑。
+
+有一条限制是明说的，不是糊过去的：补装能修好插件自己的通道，但赢不过别的插件摆在模型面前的 *complete* 提示词段落。那种情况只报，不斗。
+
 ## 做梦
 
 只会长大的大脑就是垃圾场。「做梦」是大脑里负责遗忘的那一部分。
@@ -201,7 +217,7 @@ client/client.js 构建产物：浏览器半边
 
 浏览器半边不碰数据库、不碰大脑目录，一切走 `/api/dsh-agent-brain/*`：
 
-`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` · `projection` · `dream-plan` · `dream` · `client-log` · `scan-brains` · `adopt-brains` · `export-brain` · `import-brain`
+`state` · `list-brains` · `create-brain` · `get-brain` · `update-brain-file` · `bind-session` · `unbind-session` · `session-binding` · `audit` · `list-proposals` · `list-cards` · `approve-proposal` · `reject-proposal` · `projection` · `dream-plan` · `dream` · `client-log` · `scan-brains` · `adopt-brains` · `export-brain` · `import-brain` · `injection-status`
 
 统一信封：`{ ok: true, value }` 或 `{ ok: false, error: { code, message } }`。
 

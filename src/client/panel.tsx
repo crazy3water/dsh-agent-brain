@@ -24,6 +24,7 @@ import type {
   WireCard,
   WireDreamPlan,
   WireDreamResult,
+  WireInjectionStatus,
 } from '../shared/protocol'
 
 /** Props the sidebar seat hands to the panel body. */
@@ -276,6 +277,10 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
   const [scan, setScan] = useState<WireBrainScan | null>(null)
   const [importing, setImporting] = useState(false)
   const [importPath, setImportPath] = useState('')
+  // Whether the bound sessions are really carrying their brain. A binding is a
+  // promise; this is the proof, and it changes on its own — a takeover
+  // happens while nobody is looking at the panel.
+  const [injections, setInjections] = useState<WireInjectionStatus[]>([])
 
   const version = useSyncExternalStore(
     subscribeBrainVersion,
@@ -331,6 +336,34 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
       setError(null)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }, [])
+
+  /**
+   * Watch whether the sessions are still carrying their brain.
+   *
+   * The question is asked on a timer rather than on every change of the
+   * library, because the answer can change without anybody touching the
+   * library: a preset's persona can take the prompt section away in the
+   * middle of a conversation.
+   */
+  useEffect(() => {
+    let alive = true
+    const ask = async (): Promise<void> => {
+      try {
+        const rows = await api.injectionStatus()
+        if (alive) setInjections(rows)
+      } catch {
+        // The host half is not answering; the panel keeps what it has.
+      }
+    }
+    void ask()
+    const timer = setInterval(() => {
+      void ask()
+    }, 5000)
+    return () => {
+      alive = false
+      clearInterval(timer)
     }
   }, [])
 
@@ -880,6 +913,47 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="dsh-br-card">
+        <div className="dsh-br-card-head">
+          <span className="dsh-br-title">{translate('panel.injections')}</span>
+          <span className="dsh-br-badge">{injections.length}</span>
+        </div>
+        {injections.length === 0 ? (
+          <div className="dsh-br-hint">{translate('panel.injectionsEmpty')}</div>
+        ) : (
+          injections.map((row) => (
+            <div className="dsh-br-card" key={row.sessionId}>
+              <div className="dsh-br-card-head">
+                <span className="dsh-br-title">{row.brainName}</span>
+                <span className={`dsh-br-badge${row.injected ? ' on' : ''}`}>
+                  {row.injected
+                    ? translate('panel.injection.on')
+                    : translate('panel.injection.off')}
+                </span>
+              </div>
+              <div className="dsh-br-path">
+                {translate('panel.injection.session')}: {row.sessionId}
+              </div>
+              {row.injected && typeof row.bytes === 'number' ? (
+                <div className="dsh-br-path">
+                  {translate('panel.injection.size', { size: row.bytes })}
+                  {row.injectedAt
+                    ? ` · ${translate('panel.injection.since', {
+                        when: new Date(row.injectedAt).toLocaleString(),
+                      })}`
+                    : ''}
+                </div>
+              ) : null}
+              {row.reason ? (
+                <div className="dsh-br-warn">
+                  {translate(`panel.injection.reason.${row.reason}`)}
+                </div>
+              ) : null}
+            </div>
+          ))
+        )}
       </div>
 
       <MemorySection

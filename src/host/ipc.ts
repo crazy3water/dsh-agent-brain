@@ -264,6 +264,18 @@ export function registerIpcRoutes(
   })
 
   /* ------------------------------------------------------------------ *
+   * Whether the brain is actually reaching the model.
+   *
+   * A binding is a promise; this route is the proof. The panel shows it
+   * because a session whose brain silently stopped arriving is worse than a
+   * session without one: it looks healthy and the agent has amnesia.
+   * ------------------------------------------------------------------ */
+
+  registerRoute(ctx, 'injection-status', 'injection-status', () => ({
+    sessions: library.injectionStatus(),
+  }))
+
+  /* ------------------------------------------------------------------ *
    * Moving a brain between machines.
    *
    * A brain is a directory and the list of brains is a table, so the two

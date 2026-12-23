@@ -17,6 +17,7 @@ import type {
   WireDreamPlan,
   WireDreamResult,
   WireEnvelope,
+  WireInjectionStatus,
 } from '../shared/protocol'
 
 /**
@@ -170,6 +171,17 @@ export async function rejectProposal(
 export async function projection(brainId: string): Promise<string> {
   const value = await post<{ text: string }>('projection', { brainId })
   return value.text
+}
+
+/**
+ * What every bound session is doing with its brain right now.
+ *
+ * The panel asks this instead of trusting the binding: a session can be bound
+ * to a brain and still not be carrying it.
+ */
+export async function injectionStatus(): Promise<WireInjectionStatus[]> {
+  const value = await post<{ sessions: WireInjectionStatus[] }>('injection-status')
+  return value.sessions
 }
 
 /**

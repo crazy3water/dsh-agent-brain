@@ -95,5 +95,19 @@
   "panel.exported": "{name} 已导出到 {path}",
   "panel.imported": "{name} 已恢复，共 {count} 个文件",
   "panel.memory.sourceMissing": "这条记忆的出处会话不在本机：记忆本身完好，但无法引用原文。",
-  "panel.memory.approvedAt": "批准于"
+  "panel.memory.approvedAt": "批准于",
+  "panel.injections": "会话",
+  "panel.injectionsEmpty": "还没有会话绑定大脑。",
+  "panel.injection.on": "正在携带",
+  "panel.injection.off": "没有携带",
+  "panel.injection.session": "会话",
+  "panel.injection.size": "{size} 字节",
+  "panel.injection.since": "自 {when} 起",
+  "panel.injection.reason.install-failed": "这个会话没能装上大脑。",
+  "panel.injection.reason.takeover": "别的提示词段落顶掉了大脑。",
+  "panel.injection.reason.context-lost": "会话不再携带运行时上下文。",
+  "panel.injection.reason.not-running": "会话没有在运行，没有内容发往模型。",
+  "panel.injection.reason.never-installed": "大脑从未到达这个会话。",
+  "audit.inject.absent": "大脑未装上",
+  "audit.inject.repaired": "大脑已补装"
 }

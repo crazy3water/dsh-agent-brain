@@ -193,6 +193,30 @@ export interface WireBrainExport {
   files: number
 }
 
+/**
+ * What one bound session is doing with its brain right now.
+ *
+ * The panel shows this per session, because "the session is bound to a brain"
+ * and "the session is carrying that brain" are two different claims, and only
+ * the second one is what the agent actually experiences.
+ */
+export interface WireInjectionStatus {
+  /** The session. */
+  sessionId: string
+  /** The brain the session is bound to. */
+  brainId: string
+  /** The brain's name, when the library still knows it. */
+  brainName: string
+  /** Whether the brain is reaching the model right now. */
+  injected: boolean
+  /** How many bytes of brain text the session carries. */
+  bytes?: number
+  /** When the injection was installed. */
+  injectedAt?: number
+  /** Why the brain is not reaching the model, when it is not. */
+  reason?: 'install-failed' | 'takeover' | 'context-lost' | 'not-running' | 'never-installed'
+}
+
 /** Uniform envelope used by every route. */
 export interface WireEnvelope<T> {
   ok: boolean

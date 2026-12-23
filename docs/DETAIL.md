@@ -196,6 +196,29 @@ a lost session, a moved profile or a new machine.
   the list.
 - **An export is a copy, not a link.** Importing the same archive twice gives
   two brains; an import never overwrites one that already exists.
+- **A complete prompt section wins.** When another plugin puts a *complete*
+  section in front of the model, the brain's own section is replaced. The
+  plugin reports this — the panel shows the session as *not carrying* its
+  brain, and the ledger records a takeover — but it cannot restore the section
+  against a plugin that owns the whole prompt. The sweep repairs what this
+  plugin owns; it does not fight over the prompt.
+
+## When the brain does not arrive
+
+The panel shows, per session, whether the brain is reaching the model right
+now. It is a separate question from "is this session bound to a brain", and
+the answers differ in two ways that used to be invisible:
+
+| What happened | What the panel says |
+|---|---|
+| The plugin loaded after the session started | the brain is put back automatically, and the ledger records `inject.repaired` |
+| The brain could not be installed | *not carrying* — the installation failed, and the ledger records `inject.absent` |
+| Another plugin took the prompt section | *not carrying* — a takeover, and the ledger records `inject.takeover` |
+| The session stopped carrying the runtime context | *not carrying* — the context channel died |
+| The session is simply not running | *not carrying* — there is nothing to send to a model |
+
+The live picture lives in the host process, so it describes the machine as it
+is now. The ledger describes what happened, and survives a restart.
 
 ## Read more
 

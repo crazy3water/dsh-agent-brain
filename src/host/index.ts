@@ -28,12 +28,14 @@ import { openDatabase } from './db'
 import { registerDreamTriggers } from './dreaming/triggers'
 import { registerIpcRoutes } from './ipc'
 import { installBrainInjection, registerBrainGuard } from './inject'
+import { InjectionRegistry } from './injections'
 import { BrainLibrary } from './library'
 import type { ConsolidationOutcome } from './library'
 import { registerMemoryTools } from './memory-tools'
 import { databasePath, resolveAgentsHome } from './paths'
 import { SessionLocator } from './provenance'
 import { BrainStore } from './store'
+import { agentsMissingBrain } from './sweep'
 import type { MemoryCard } from './card'
 
 /** Plugin identity inside the harness. */
@@ -219,12 +221,21 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
   })
 
   const store = new BrainStore(database.db)
+  /**
+   * The brains that are reaching the model right now.
+   *
+   * The registry is the answer to "is this session actually carrying its
+   * brain?", which the ledger alone cannot give: the ledger says what happened,
+   * the registry says what is true.
+   */
+  const registry = new InjectionRegistry()
   const library = new BrainLibrary(store, {
     root: resolveAgentsHome(config?.agentsHome),
     // Where the conversations of this machine live: a card can say whether the
     // conversation it came from is still here, or only that the machine cannot
     // answer.
     locator: new SessionLocator({ home: config?.home }),
+    injections: registry,
     logger: {
       warn: (message: string) => {
         ctx.logger?.warn?.(`dsh-agent-brain: ${message}`)
@@ -245,16 +256,107 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
   const coordinates = new SessionCoordinates()
 
   /**
-   * Install the brain of a session on its agent, if it has one.
+   * Write down a session that is bound to a brain but is not carrying it.
+   *
+   * Only sessions that asked for a brain are written down. A session with no
+   * binding has no brain to be absent from, and writing it down anyway would
+   * turn the ledger into noise.
    */
-  const installFor = (agent: AgentLike): void => {
+  const reportAbsent = (sessionId: string, reason: string): void => {
+    const binding = store.getBinding(sessionId)
+    if (!binding) return
+    try {
+      store.appendAudit({
+        kind: 'inject.absent',
+        brainId: binding.brainId,
+        sessionId,
+        actor: 'system',
+        detail: JSON.stringify({ reason }),
+      })
+    } catch (error) {
+      warn(
+        ctx,
+        'the missing brain could not be written down',
+        (error as Error)?.message ?? String(error),
+      )
+    }
+  }
+
+  /**
+   * Install the brain of a session on its agent, if it has one.
+   *
+   * The answer is a yes or a no, because the caller has to know: a session
+   * that is bound to a brain but is not carrying it is broken, and a broken
+   * session has to be written down rather than looked healthy.
+   */
+  const installFor = (agent: AgentLike): boolean => {
+    const sessionId = agent.session?.id ?? agent.id
     try {
       installed.get(agent.id)?.()
       installed.delete(agent.id)
-      const dispose = installBrainInjection(ctx, store, agent)
-      if (dispose) installed.set(agent.id, dispose)
+      registry.released(sessionId)
+      const dispose = installBrainInjection(ctx, store, agent, {
+        onInstalled: info => registry.installed(info),
+        onChannelState: state => registry.observed(sessionId, state),
+      })
+      if (dispose) {
+        installed.set(agent.id, dispose)
+        return true
+      }
+      reportAbsent(sessionId, 'the brain could not be injected')
+      return false
     } catch (error) {
-      warn(ctx, 'the brain could not be injected', (error as Error)?.message ?? String(error))
+      const message = (error as Error)?.message ?? String(error)
+      warn(ctx, 'the brain could not be injected', message)
+      reportAbsent(sessionId, message)
+      return false
+    }
+  }
+
+  /**
+   * Give every live session that carries a brain its brain.
+   *
+   * The plugin used to inject only into the sessions that started after it
+   * loaded. A session that was already alive — or one that outlived a reload
+   * of the plugin — kept its binding and lost its brain: the ledger said one
+   * thing and the prompt said another, and nothing said so out loud. This
+   * walks the live agents and closes that gap.
+   */
+  const sweep = (): void => {
+    let live: AgentLike[] = []
+    try {
+      const agents = ctx.get?.('agents') as { list?: () => AgentLike[] } | undefined
+      const listed = agents?.list?.()
+      live = Array.isArray(listed) ? listed : []
+    } catch (error) {
+      warn(
+        ctx,
+        'the live sessions could not be listed',
+        (error as Error)?.message ?? String(error),
+      )
+      return
+    }
+    const missed = agentsMissingBrain({
+      agents: live,
+      hasBinding: sessionId => store.getBinding(sessionId) !== undefined,
+      alreadyInstalled: agentId => installed.has(agentId),
+    })
+    for (const { agent, sessionId } of missed) {
+      const repaired = installFor(agent)
+      if (!repaired) continue
+      try {
+        store.appendAudit({
+          kind: 'inject.repaired',
+          brainId: store.getBinding(sessionId)?.brainId ?? null,
+          sessionId,
+          actor: 'system',
+          detail: JSON.stringify({
+            reason: 'the session was already running when the brain arrived',
+          }),
+        })
+      } catch {
+        // The repair happened; failing to write it down does not undo it.
+      }
     }
   }
 
@@ -321,6 +423,7 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
         try {
           installed.get(payload.agent.id)?.()
           installed.delete(payload.agent.id)
+          registry.released(payload.agent.session?.id ?? payload.agent.id)
         } catch (error) {
           warn(
             ctx,
@@ -330,6 +433,27 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
         }
         return undefined
       })
+
+      /**
+       * Repair the sessions that are already alive.
+       *
+       * A plugin that loads after its sessions are running never sees their
+       * `agent/created` events, so those sessions kept their binding and lost
+       * their brain. The sweep puts it back — and runs again if the agent
+       * registry only shows up later.
+       */
+      sweep()
+      try {
+        ctx.inject(['agents'], () => {
+          sweep()
+        })
+      } catch (error) {
+        warn(
+          ctx,
+          'the live sessions could not be repaired',
+          (error as Error)?.message ?? String(error),
+        )
+      }
 
       return () => {
         for (const dispose of installed.values()) {
@@ -364,6 +488,8 @@ export { registerIpcRoutes } from './ipc'
 export { installBrainInjection, registerBrainGuard, BRAIN_SECTION_NAME } from './inject'
 export { installChannelWatcher, BRAIN_CONTEXT_NAME } from './takeover'
 export type { ChannelState, ChannelWatcher, ChannelWatcherOptions } from './takeover'
+export { InjectionRegistry } from './injections'
+export type { InjectionInfo, InjectionReason, InjectionRecord } from './injections'
 export {
   brainTemplate,
   createBrainAssets,
@@ -483,6 +609,8 @@ export type { DreamModelAnswer, DreamModelConfig } from './dreaming/model'
 export { DEFAULT_DREAM_HOUR, msUntilNextHour, registerDreamTriggers } from './dreaming/triggers'
 export type { DreamTrigger, DreamTriggerOptions } from './dreaming/triggers'
 export { registerMemoryTools } from './memory-tools'
+export { agentsMissingBrain } from './sweep'
+export type { MissedAgent, SweepOptions, SweepableAgent } from './sweep'
 export { SessionCoordinates } from './coordinates'
 export type { Coordinates } from './coordinates'
 export {

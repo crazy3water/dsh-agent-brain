@@ -103,6 +103,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it has to keep the facts of both, it may not state a fact that neither card
   mentions, and it may not quietly grow. A proposal that fails is rejected
   with the reason, next to the ones the model wrote.
+- **The plugin repairs the sessions it missed** — a session that was already
+  running when the plugin loaded (or was reloaded) never saw the
+  `agent/created` event, so it kept its binding and silently lost its brain.
+  The plugin now walks the live sessions when it loads and puts the brain back
+  on the ones that are bound but not carrying it, writing `inject.repaired` to
+  the ledger.
+- **A missing brain is written down** — a session that is bound to a brain and
+  cannot be given it is recorded as `inject.absent`, so "bound" and "carrying"
+  can no longer be confused for one another.
+- **The panel says whether the brain is arriving** — per session: *carrying*
+  or *not carrying*, with the reason (never reached, installation failed, a
+  takeover, a dead runtime-context channel, or a session that is not running).
+  The live picture lives in the host; the ledger keeps the history.
 
 ### Changed
 
@@ -111,6 +124,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Session coordinates are tracked by the plugin** — `session.snapshotEvents()`
   is deprecated in current DSH, so the plugin subscribes to `session/event` and
   keeps the sequence number of the last user message itself.
+- **The IPC surface grew one route** — `injection-status` reports the live
+  state of every bound session.
 
 ## [0.1.0] — 2026-12-21
 
