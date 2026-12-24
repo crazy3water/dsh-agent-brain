@@ -16,19 +16,39 @@ Add crazy3water/dsh-agent-brain
 ````markdown
 Adds `dsh-agent-brain` to the list.
 
-It gives the DeepSeek Harness an identity that lives on disk. A brain is a
+It gives the DeepSeek Harness a brain that belongs to you. A brain is a
 directory: `BRAIN.md` with the identity, the rules, the preferences and the
-taboos, a `brain.json` with the metadata, and its own git history. A session
-bound to a brain carries that file as a system-prompt section from its first
+taboos, `memory/` with what it learned, `proposals/` with what is waiting for a
+decision, `brain.json` with the metadata, and its own git history. A session
+bound to a brain carries `BRAIN.md` as a system-prompt section from its first
 turn on — the host writes it in, it does not ask the model to remember it.
 
 The file is read once at session start and then frozen, so the injected prefix
 stays byte-identical and the provider's prompt cache survives; a later edit to
 `BRAIN.md` reaches the running session through the runtime context on the next
-turn, and every save is a git commit. The
-model may read a brain but not rewrite one: `write`, `edit` and `apply_patch`
-are refused when they target a brain directory, and the refusal is written to
-the ledger.
+turn, and every save is a git commit. The model may read a brain but not
+rewrite one: `write`, `edit` and `apply_patch` are refused when they target a
+brain directory, and the refusal is written to the ledger.
+
+Memory is a proposal, never a fait accompli. The model asks to remember
+something with `propose_memory`; the proposal waits in the panel until a human
+keeps it, and only then does it become a memory — it takes effect in the next
+session, never in the one that proposed it. The host writes the provenance
+itself (session, message range, timestamp), so the model cannot cite itself,
+and the panel says plainly when the conversation a memory came from is no
+longer on this machine. `recall_memory` hands the model the memories it asks
+for, and the panel shows what it is holding.
+
+The brain also sleeps. A nightly pass and a pass after a context compaction
+propose what to forget, merge, shorten or rename; forgetting is applied on its
+own, everything else waits for a human, and a merge is rejected unless it
+keeps the facts of both cards and invents nothing. The pass runs in its own
+git worktree and lands as one commit, so a session never reads a half-dreamed
+brain.
+
+Brains travel as directories: the panel scans this machine for brain folders
+that are not registered yet, exports one as a single tarball with its history,
+and imports it back.
 
 The browser half never opens the database and never writes a brain directory —
 everything goes over `/api/dsh-agent-brain/*`.
@@ -45,10 +65,10 @@ everything goes over `/api/dsh-agent-brain/*`.
 
 - [x] I added **one file** at `data/plugins/crazy3water__dsh-agent-brain.yml` — that single file is the whole submission. The READMEs are regenerated on `main` after merge: don't edit them by hand, and you don't need to commit them either
 - [x] My repo's `package.json` declares **`dsh.bundle`** (not just `dsh.client`)
-- [ ] My repo is at least **1 day old** — this PR was opened on day one, so the age gate fails on the first run and clears by itself within a day
+- [x] My repo is at least **1 day old** — created 2026-12-21T05:57:12Z, so the age gate passes now; the first run failed only because the PR was opened on day one
 - [x] `category` is one of `agi ui usage theme model identity session memory tools wsl browser vision voice docs skill workflow git notify dev security remote market fun` — `memory`
 - [x] Description states what the plugin does, no superlatives
-- [ ] My repo has the `dsh-plugin` topic — the topic is added right after this PR is opened; tick it once the repo carries it
+- [x] My repo has the `dsh-plugin` topic
 
 **Recommended / 推荐但不强制：**
 
@@ -68,8 +88,8 @@ url: https://github.com/crazy3water/dsh-agent-brain
 name: crazy3water/dsh-agent-brain
 category: memory
 description:
-  en: 'A brain you own: identity lives in a file on your disk, is injected into the system prompt of every session bound to it, and cannot be rewritten by the model.'
-  zh: '一颗属于你的大脑：身份写在磁盘上的文件里，注入到每个绑定它的会话的 system prompt，模型自己改不了。'
+  en: 'A brain you own: identity and rules live in a file on your disk that the model can read but never rewrite, memories are proposals a human approves, and the brain forgets and consolidates on its own overnight.'
+  zh: '一颗属于你的大脑：身份与规矩写在你磁盘上的文件里，模型只能读不能改；记忆是待你批准的提议；大脑会在夜里自己遗忘与巩固。'
 icon: https://raw.githubusercontent.com/crazy3water/dsh-agent-brain/main/assets/icon-180.png
 ```
 
