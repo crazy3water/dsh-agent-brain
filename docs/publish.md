@@ -124,9 +124,9 @@ publish 之后不会立刻可安装，npm 需要几分钟同步，这是正常�
 
 ### 账号开了 2FA 怎么办（E403）
 
-账号一旦启用两步验证，发布令牌必须能豁免 2FA。三种令牌的差别：
+npm 现在有两条发布通道，**先看你的账号是哪一种情况**。
 
-| 令牌 | 来源 | 能不能发 |
+| 令牌 | 来源 | 能不能直接 publish |
 | --- | --- | --- |
 | 网页登录会话令牌 | `npm login` 写进 `~/.npmrc` 的那个（`npm_xxx`） | ❌ 一律 `E403` |
 | granular 令牌（没勾 bypass 2FA） | npmjs.com → Access Tokens → Generate | ❌ `E403` |
@@ -140,16 +140,53 @@ npm error code E403
 Two-factor authentication or granular access token with bypass 2fa enabled is required to publish packages.
 ```
 
-两条出路，任选其一：
+npm 的规则是：**发布到 npm，要么账号本身开了 2FA，要么用一枚勾了 bypass 2FA 的
+granular 令牌**，二选一。这两条路都指向同一个前提——账号 watery3 需要自己去
+npmjs.com 打开 2FA。
 
-**A. 临时用一次性验证码**（需要验证器 App 里的 6 位码）：
+#### 路线 A（推荐）：开账号 2FA + staged publishing
+
+npm 官方的 staged publishing 正是为「不能豁免 2FA 的令牌」设计的：先把版本
+**stage** 起来（这一步不需要 2FA），再在网页上用 2FA 挑战把它 **approve** 掉。
+
+**第一步：开账号 2FA**（只需一次）
+
+npmjs.com → 右上头像 → Account Settings → 两步验证 → Enable 2FA → 用验证器
+App 扫码 → 把生成的 `otpauth://` 恢复码存好。
+
+**第二步：stage**
+
+staged publishing 需要 npm ≥ 11.15.0（`stage` 子命令）。默认的 npm 11 没有，
+用 `npx npm@12` 即可：
 
 ```bash
 cd /home/watery/app/brain
-npm_config_cache=/tmp/npm-cache npm publish --registry=https://registry.npmjs.org/ --otp=123456
+export npm_config_cache=/home/watery/app/brain/tmp/npm-cache   # 默认 ~/.npm 只读
+npx -y npm@12 stage publish --registry=https://registry.npmjs.org/
 ```
 
-**B. 换一枚豁免 2FA 的令牌**（一劳永逸）：
+它会打印一行 `+ dsh-agent-brain@0.1.0 (staged with id <stage-id>)`——
+**把这个 stage-id 记下来**，approve 时要用。
+
+> stage 会先在 npm 上占一个坑位：同名包会立刻出现 `0.0.0-stage` 占位版本，
+> 它是公开可见的，approve 之后真版本才替换掉它。这一步不需要 2FA。
+
+**第三步：approve**（二选一）
+
+- **网页**：npmjs.com → 你的包 `dsh-agent-brain` → **Staged Packages** 标签页 →
+  找到 `0.1.0` → Approve → 按提示过 2FA。
+- **命令行**：拿验证器 App 里当下的 6 位码
+
+  ```bash
+  npx -y npm@12 stage approve <stage-id> --otp=<6位码> --registry=https://registry.npmjs.org/
+  ```
+
+**关于 6 位码**：它是 30 秒就过期的 TOTP，脚本里没法自动化，需要你现填。
+CLI 那条路在**账号没开 2FA** 时会一律 404（`staged version "..." not found`），
+连随机 GUID 都返回同样的错——这不是令牌权限问题，是账号没开 2FA 时 npm 直接
+不提供 approve 通道。所以先把 2FA 打开。
+
+#### 路线 B：换一枚豁免 2FA 的令牌
 
 ```bash
 # npmjs.com → Access Tokens → Generate New Token
@@ -165,6 +202,9 @@ NPM_TOKEN_FILE=tmp/npm_token ./scripts/publish-npm.sh
 其次读 `~/.dsh/npm_token`（可用 `NPM_TOKEN_FILE` 改路径；`~/.dsh` 在某些机器上
 是只读的，就用工作区里的 `tmp/npm_token`）。发完记得去 npmjs.com 撤销这枚令牌。
 
+> **注意这条路的保质期**：npm 公告过，bypass-2FA 令牌会逐步失去直接发版的
+> 能力（2027 年 1 月起收紧），它现在能用，但不是长久之计。路线 A 才是正解。
+
 **发布前先验令牌**：`scripts/publish-npm.sh` 会自动调
 `scripts/check-npm-token.mjs`，读出令牌的 `bypass_2fa`、权限和有效期，不通过就
 中止。也可以单独跑：
@@ -174,6 +214,9 @@ node scripts/check-npm-token.mjs "$(cat tmp/npm_token)"
 ```
 
 退出码：`0` 能发、`2` 令牌无效、`4` 豁免不了 2FA。
+
+> **路由到另一条路也是死路**：这条路能 stage（不需要 2FA），但 approve 依然
+> 需要账号级 2FA。账号没开 2FA 时，CLI approve 与网页 Approve 都走不通。
 
 > **复制粘贴会把 `O` 变成 `0`。** npm 令牌的字母数字混排，页面上看着是 `O`，
 > 复制到别处就可能变成 `0`（`I`/`l`/`1` 同理）。肉眼完全看不出来，但注册表会
@@ -241,7 +284,8 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | npm 报包名已被占用 | `dsh-agent-brain` 在 npm 上已经有人用了 | 先查 `npm view dsh-agent-brain versions --registry=https://registry.npmjs.org/`；确实被占了就换个名字，并同步改 `package.json`、市场条目和本清单里的文件名 |
 | `E401 Unable to authenticate` | 走的是默认的 npmmirror 源，它不认 npmjs.org 的 token | 命令行显式带 `--registry=https://registry.npmjs.org/`，并确认 `~/.npmrc` 里有有效的 `//registry.npmjs.org/:_authToken=` |
 | publish 报缓存目录不可写 | 默认 `~/.npm` 缓存只读 | `npm_config_cache=/tmp/npm-cache npm publish ...` |
-| publish 报 `E403 ... bypass 2fa enabled is required` | 账号开了 2FA，而当前令牌是网页登录会话令牌或没勾 bypass 2FA 的 granular 令牌 | 见第三节「账号开了 2FA 怎么办」：要么 `--otp=验证码`，要么换一枚 Automation / bypass-2fa 令牌 |
+| publish 报 `E403 ... bypass 2fa enabled is required` | 账号开了 2FA，而当前令牌是网页登录会话令牌或没勾 bypass 2FA 的 granular 令牌 | 见第三节「账号开了 2FA 怎么办」：开账号 2FA 后走 staged publishing，或换一枚 Automation / bypass-2fa 令牌 |
+| `stage publish` 成功但 `stage approve` 报 404 `staged version "..." not found` | 账号没开 2FA 时 npm 不开放 approve 通道（对随机 GUID 也返回同样的错） | 先去 npmjs.com 给账号打开 2FA，再网页 Approve 或 `--otp` |
 | publish 成功但立刻装不上 | 新包名需要几分钟同步 | 等几分钟再看 `npm view ... dist.tarball` |
 | 策展清单 CI 说仓库太新 | 仓库年龄门禁是快照，满 1 天才过 | 过期后它自己重跑；也可以往清单分支推一个空提交立刻触发重算 |
 | 市场卡片没有图标 / CI 说图标不可用 | 市场只收**位图**，SVG 不行 | 仓库里必须有 `assets/icon-180.png`（PNG），并且 raw 链接能取到 |
@@ -252,15 +296,16 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | 事项 | 状态 |
 | --- | --- |
 | 本地构建 | ✅ `npm run typecheck` + `npm run build` 可跑，产出 `lib/index.js` 与 `client/client.js` |
-| 测试 | ✅ `npm test` 37/37 通过（含发布脚本的 dry-run 用例） |
-| 打包 | ✅ `npm pack --dry-run` 通过，25 个文件 / 556 kB |
+| 测试 | ✅ `npm test` 228/228 通过 |
+| 打包 | ✅ `npm pack --dry-run` 通过，27 个文件 / 739.7 kB |
 | 策展条目 | ✅ `docs/awesome-entry.yml` 已用上游自己的 `validateEntries()` 校验通过，文件名 `crazy3water__dsh-agent-brain.yml` 也对得上 `slugFor()` |
-| GitHub 仓库 | ✅ `crazy3water/dsh-agent-brain` 已建（公开、非 fork、MIT），`main` 推到 `c14afec`；四个 raw 资源链接都返回 200 |
-| npm 包 | ⬜ 未发布：包本身构建正常（25 文件 / 556.1 kB），但账号开了 2FA，当前令牌豁免不了（见第三节） |
+| GitHub 仓库 | ✅ `crazy3water/dsh-agent-brain` 已建（公开、非 fork、MIT），四个 raw 资源链接都返回 200，topic `dsh-plugin` 已打 |
+| 仓库年龄门禁 | ✅ 仓库创建于 2026-12-21T05:57:12Z，已满 1 天，闸门自动放行（PR 的 Submission gate 是 success） |
+| npm 包 | ⬜ **已 stage，未 approve**：0.1.0 已经 stage 进 npm 的待发布队列，npm 上目前只有占位版本 `0.0.0-stage`。账号 watery3 没开账号级 2FA，approve 通道因此走不通（见第三节） |
 | 图标 | ✅ `assets/icon-180.png`、`assets/icon-512.png`、`assets/logo.svg` 都在仓库里，raw 链接 200 |
 | 市场截图 | ✅ `assets/screenshot-panel.png`（配 `screenshots.json`） |
-| 仓库 topic | ⬜ 需手工加 `dsh-plugin`（没有 GitHub token，API 改不了） |
-| 策展清单 PR | ⬜ 分支 `add/dsh-agent-brain` 已推到 fork，只差在浏览器点开 PR |
+| 策展清单 PR | ⬜ PR #25194 已开（state=open、mergeable_state=clean、两个 check 都 success），但**标题与正文还是坏的**，要在浏览器里改成 `Add crazy3water/dsh-agent-brain` + 照抄 `docs/awesome-pr-body.md` |
+| 上游收录 | ⬜ 还没进 `main`：`data/plugins/crazy3water__dsh-agent-brain.yml` 在上游仍是 404，`dsh-plugin-catalog` 里也搜不到我们 |
 
 `docs/market-entry.json` 里的 `publishTimestamp` 现在写的是占位值 `1796836539`，
 等真实发布之后再替换成真实的发布时间。

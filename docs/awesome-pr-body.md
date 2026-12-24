@@ -72,7 +72,7 @@ everything goes over `/api/dsh-agent-brain/*`.
 
 **Recommended / 推荐但不强制：**
 
-- [ ] Published to npm — `dsh-agent-brain`; tick this box only after `npm view dsh-agent-brain` shows the version (the publish is blocked on an npm token that can bypass 2FA)
+- [ ] Published to npm — `dsh-agent-brain`; tick this box only after `npm view dsh-agent-brain` shows `0.1.0` (the version is already staged in npm's publishing queue; approving it needs 2FA on the npm account)
 - [x] No `@deepseek-ai/*` runtime to declare: the host half imports only Node builtins and the browser half takes React from the harness, so the package has no dependencies at all — neither `dependencies` nor `peerDependencies`
 - [x] Screenshots live in this repository as a `screenshots.json` beside `package.json`
 ````
@@ -106,5 +106,4 @@ icon: https://raw.githubusercontent.com/crazy3water/dsh-agent-brain/main/assets/
       URL above (HTTP 200).
 - [ ] `npm view dsh-agent-brain dist-tags.latest` shows `0.1.0` and the tarball
       downloads (a brand-new package name is not installable the moment
-      `npm publish` returns — it can take a few minutes).
-- [ ] Only `data/plugins/crazy3water__dsh-agent-brain.yml` is added — no README edits.
+      `npm publish` returns — it can take a few minutes).- [ ] Only `data/plugins/crazy3water__dsh-agent-brain.yml` is added — no README edits.
