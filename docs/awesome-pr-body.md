@@ -96,6 +96,37 @@ icon: https://raw.githubusercontent.com/crazy3water/dsh-agent-brain/main/assets/
 > The quotes around the descriptions are required: a YAML scalar that contains
 > `": "` is a mapping, not a string, and the list's parser refuses the file.
 
+## Reply to the reviewer / 回复策展人
+
+> Post this under the reviewer's comment once the npm release is out.
+
+```
+Done — option 1 (official npm release).
+
+- `npm view dsh-agent-brain dist-tags.latest` now reports `0.1.1`
+  (published 2026-12-25; `0.0.0-stage` was the old placeholder and is
+  superseded).
+- The 0.1.1 tarball ships the built output, not just sources:
+  `package/lib/index.js` (plus `package/lib/index.js.map`,
+  `package/client/client.js`, `package/cordis.patch.yml`, `package/locale/*`,
+  `package/docs/*`, `package/assets/*`), so `main: "lib/index.js"` resolves.
+- `package.json` in that release carries
+  `repository: git+https://github.com/crazy3water/dsh-agent-brain.git`, so the
+  catalog's npm probe resolves this entry to `npm:dsh-agent-brain` — the
+  same way it resolves `crazy3water/dsh-web-health` and
+  `crazy3water/dsh-prompt-brain`, which are also published without a
+  `tarball:` field in their entries.
+- `engines.dsh` is `>=0.2.2-rc.1` and `dsh.bundle` points at
+  `./cordis.patch.yml`, so the bundle manifest is declared.
+
+The entry file itself is unchanged, because nothing about it needed to
+change: the npm package is resolved from the repository's `package.json`,
+not declared in the entry.
+
+I also pushed a commit to this branch after your review so the change is
+visible here.
+```
+
 ## Checklist before opening the PR
 
 - [ ] Repository is public and older than 1 day — the age gate must pass before
