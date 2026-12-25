@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.1.1] — 2026-12-25
+
+The first version published to npm. It carries everything below: the brain, the
+memory layer, the dreams and the repairs — one package, one number.
+
 ### Added
 
 - **Dreaming** — the part of the brain that forgets. A deterministic pass
@@ -147,6 +154,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   state of every bound session.
 
 ## [0.1.0] — 2026-12-21
+
+Prepared but never published: this version was staged in npm's publishing
+queue and never left it, so the first version anybody could install is
+`0.1.1`. The notes below describe the same code that `0.1.1` ships.
 
 The first release. The plugin installs as a bundle, puts a brain panel in the
 right sidebar, a brain pill under the composer and a brain button in the

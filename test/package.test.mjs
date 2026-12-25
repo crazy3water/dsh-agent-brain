@@ -22,7 +22,7 @@ function manifestPathExists(path) {
 
 test('the manifest identifies the plugin', () => {
   assert.equal(manifest.name, 'dsh-agent-brain')
-  assert.equal(manifest.version, '0.1.0')
+  assert.equal(manifest.version, '0.1.1')
   assert.equal(manifest.license, 'MIT')
   assert.equal(manifest.private, undefined, 'the package is published')
   assert.match(manifest.description, /identity/i)

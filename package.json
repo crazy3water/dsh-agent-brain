@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-brain",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A brain you own for the DeepSeek Harness: the identity of an agent lives in a file on your disk, is forced into the system prompt of every session bound to it, and cannot be rewritten by the model.",
   "keywords": [
     "deepseek",

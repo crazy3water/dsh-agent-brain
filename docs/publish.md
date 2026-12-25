@@ -165,7 +165,7 @@ export npm_config_cache=/home/watery/app/brain/tmp/npm-cache   # 默认 ~/.npm �
 npx -y npm@12 stage publish --registry=https://registry.npmjs.org/
 ```
 
-它会打印一行 `+ dsh-agent-brain@0.1.0 (staged with id <stage-id>)`——
+它会打印一行 `+ dsh-agent-brain@0.1.1 (staged with id <stage-id>)`——
 **把这个 stage-id 记下来**，approve 时要用。
 
 > stage 会先在 npm 上占一个坑位：同名包会立刻出现 `0.0.0-stage` 占位版本，
@@ -174,7 +174,7 @@ npx -y npm@12 stage publish --registry=https://registry.npmjs.org/
 **第三步：approve**（二选一）
 
 - **网页**：npmjs.com → 你的包 `dsh-agent-brain` → **Staged Packages** 标签页 →
-  找到 `0.1.0` → Approve → 按提示过 2FA。
+  找到 `0.1.1` → Approve → 按提示过 2FA。
 - **命令行**：拿验证器 App 里当下的 6 位码
 
   ```bash
@@ -236,9 +236,9 @@ curl -s -H "Authorization: Bearer $TOKEN" https://registry.npmjs.org/-/npm/v1/to
 ### 离线内网（不用 npm）
 
 ```bash
-npm pack                       # → dsh-agent-brain-0.1.0.tgz
+npm pack                       # → dsh-agent-brain-0.1.1.tgz
 # 把这个文件带进内网
-dsh plugin --profile web add ./dsh-agent-brain-0.1.0.tgz
+dsh plugin --profile web add ./dsh-agent-brain-0.1.1.tgz
 ```
 
 插件零运行时依赖——宿主那半边只 import Node 内置模块，浏览器那半边的 React 由
@@ -286,6 +286,7 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | publish 报缓存目录不可写 | 默认 `~/.npm` 缓存只读 | `npm_config_cache=/tmp/npm-cache npm publish ...` |
 | publish 报 `E403 ... bypass 2fa enabled is required` | 账号开了 2FA，而当前令牌是网页登录会话令牌或没勾 bypass 2FA 的 granular 令牌 | 见第三节「账号开了 2FA 怎么办」：开账号 2FA 后走 staged publishing，或换一枚 Automation / bypass-2fa 令牌 |
 | `stage publish` 成功但 `stage approve` 报 404 `staged version "..." not found` | 账号没开 2FA 时 npm 不开放 approve 通道（对随机 GUID 也返回同样的错） | 先去 npmjs.com 给账号打开 2FA，再网页 Approve 或 `--otp` |
+| publish 报 `409 Conflict - Cannot publish over previously staged version "0.1.0"` | 之前 stage 的版本还占着坑位，而 approve/reject 两条路都要账号级 2FA，账号没开时这两条路全是 404，连 `DELETE /-/stage/<id>` 也删不掉 | 把版本号往上抬一位（`0.1.1`）重新 publish；那个占位版本留着无害，npm 会自己清理 |
 | publish 成功但立刻装不上 | 新包名需要几分钟同步 | 等几分钟再看 `npm view ... dist.tarball` |
 | 策展清单 CI 说仓库太新 | 仓库年龄门禁是快照，满 1 天才过 | 过期后它自己重跑；也可以往清单分支推一个空提交立刻触发重算 |
 | 市场卡片没有图标 / CI 说图标不可用 | 市场只收**位图**，SVG 不行 | 仓库里必须有 `assets/icon-180.png`（PNG），并且 raw 链接能取到 |
@@ -301,7 +302,7 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | 策展条目 | ✅ `docs/awesome-entry.yml` 已用上游自己的 `validateEntries()` 校验通过，文件名 `crazy3water__dsh-agent-brain.yml` 也对得上 `slugFor()` |
 | GitHub 仓库 | ✅ `crazy3water/dsh-agent-brain` 已建（公开、非 fork、MIT），四个 raw 资源链接都返回 200，topic `dsh-plugin` 已打 |
 | 仓库年龄门禁 | ✅ 仓库创建于 2026-12-21T05:57:12Z，已满 1 天，闸门自动放行（PR 的 Submission gate 是 success） |
-| npm 包 | ⬜ **已 stage，未 approve**：0.1.0 已经 stage 进 npm 的待发布队列，npm 上目前只有占位版本 `0.0.0-stage`。账号 watery3 没开账号级 2FA，approve 通道因此走不通（见第三节） |
+| npm 包 | ✅ **已发布**：`0.1.1` 已 publish 到 npmjs，`dist-tags.latest` 指向它，包内带 `lib/index.js` 与 `repository` 回指本仓库。（历史：`0.1.0` 曾 stage 进队列但账号未开 2FA，approve/reject 都走不通，只能抬版本号绕过那个占位，见第五节） |
 | 图标 | ✅ `assets/icon-180.png`、`assets/icon-512.png`、`assets/logo.svg` 都在仓库里，raw 链接 200 |
 | 市场截图 | ✅ `assets/screenshot-panel.png`（配 `screenshots.json`） |
 | 策展清单 PR | ⬜ PR #25194 已开（state=open、mergeable_state=clean、两个 check 都 success），但**标题与正文还是坏的**，要在浏览器里改成 `Add crazy3water/dsh-agent-brain` + 照抄 `docs/awesome-pr-body.md` |
