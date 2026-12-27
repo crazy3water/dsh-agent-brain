@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- **Documentation only** — the release status page now records the catalog
+  listing as done: the upstream entry
+  `data/plugins/crazy3water__dsh-agent-brain.yml` is merged into
+  `awesome-dsh-plugin`'s `main`, the plugin appears in the `dsh-plugin-catalog`
+  index with `dsh-agent-brain@0.1.1` as its npm source, and the storefront
+  page `awesome-dsh-plugin.com/p/crazy3water/dsh-agent-brain/` is live.
+  No code changed; `0.1.1` remains the published version.
 
 ## [0.1.1] — 2026-12-25
 
