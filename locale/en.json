@@ -21,6 +21,10 @@
   "panel.action.edit": "Edit BRAIN.md",
   "panel.action.save": "Save",
   "panel.action.unbind": "Unbind this session",
+  "panel.action.bind": "Bind this session",
+  "panel.action.openSession": "Open session",
+  "panel.action.unbindSession": "Unbind",
+  "panel.action.exportLedger": "Export the ledger",
   "panel.action.close": "Close",
   "panel.action.retry": "Retry",
   "panel.action.memories": "Memories",
@@ -47,7 +51,14 @@
   "panel.gitNo": "Not committed",
   "panel.audit": "Ledger",
   "panel.auditEmpty": "Nothing recorded yet.",
+  "panel.audit.count": "Showing the newest {shown} of {total} records.",
+  "panel.audit.location": "Ledger file",
+  "panel.audit.exportDir": "Split by month into",
+  "panel.audit.exported": "Ledger exported: {entries} records written to {files} file(s) in {dir}.",
   "panel.bound": "Bound",
+  "panel.bound.title": "Open the session that is carrying this brain",
+  "panel.boundHere": "This session is carrying this brain: {session}",
+  "panel.boundElsewhere": "This session is bound to “{name}”. A binding cannot be moved; start a new session to use another brain.",
   "panel.boundNone": "Not bound",
   "panel.current": "Current session",
   "panel.health": "{count} brains / {state}",
@@ -111,5 +122,6 @@
   "panel.injection.reason.never-installed": "The brain never reached this session.",
   "audit.inject.absent": "Brain not installed",
   "audit.inject.repaired": "Brain repaired",
-  "audit.inject.updated": "Brain file changed mid-session"
+  "audit.inject.updated": "Brain file changed mid-session",
+  "audit.ledger.exported": "Ledger exported"
 }

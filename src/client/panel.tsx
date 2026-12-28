@@ -18,6 +18,7 @@ import { getClientContext, serviceOf } from './context'
 import { translate, translateOr } from './i18n'
 import type {
   WireAuditEntry,
+  WireBinding,
   WireBrain,
   WireBrainDetail,
   WireBrainScan,
@@ -31,6 +32,25 @@ import type {
 export interface BrainPanelProps {
   /** The session the tab was opened for, when the caller named one. */
   sessionId?: string
+}
+
+/**
+ * The shape of the session list the panel reads titles from.
+ *
+ * The list is read through the service instead of through an imported type:
+ * the client package that owns the type is not a dependency of this plugin,
+ * and a panel that cannot name a session is still a panel that works.
+ */
+interface SessionListLike {
+  getSnapshot(): {
+    byId: Record<string, { displayTitle?: string; title?: string }>
+  }
+  subscribe(listener: () => void): () => void
+}
+
+/** The session list as it looks when there is none. */
+const EMPTY_SESSION_LIST: { byId: Record<string, { displayTitle?: string; title?: string }> } = {
+  byId: {},
 }
 
 /** What the create form holds. */
@@ -255,6 +275,17 @@ function MemorySection(props: {
 export function BrainPanel(props: BrainPanelProps): JSX.Element {
   const [brains, setBrains] = useState<WireBrain[]>([])
   const [audit, setAudit] = useState<WireAuditEntry[]>([])
+  // How many records the ledger holds behind the page on screen. The trail
+  // only grows, so a panel that shows forty rows without saying how many there
+  // are in all reads as "this is everything" — which is the one thing it must
+  // not say.
+  const [auditTotal, setAuditTotal] = useState(0)
+  // Where the ledger is, and where it is written out as files.
+  const [ledgerPath, setLedgerPath] = useState('')
+  const [ledgerDir, setLedgerDir] = useState('')
+  // The binding of the session on screen. It decides which brain card offers
+  // to bind and which one offers to let go.
+  const [currentBinding, setCurrentBinding] = useState<WireBinding | null>(null)
   const [creating, setCreating] = useState<CreateState | null>(null)
   const [editing, setEditing] = useState<WireBrainDetail | null>(null)
   const [draft, setDraft] = useState('')
@@ -310,6 +341,40 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
 
   const currentSessionId = props.sessionId ?? mountedSessionId
 
+  /**
+   * The titles of the sessions, so that a session can be named.
+   *
+   * A session id is a name only the machine understands. The list of sessions
+   * is the one place that knows what a session was about, so the panel reads
+   * the title from there and shows the id only as the second half of the
+   * label — a person who wants to be sure which session it is still gets to
+   * be sure.
+   */
+  const sessionList = useSyncExternalStore(
+    useCallback(
+      (onChange: () => void) => {
+        const list = serviceOf<{ list?: SessionListLike }>(ctx, 'sessions')?.list
+        if (!list) return () => {}
+        return list.subscribe(onChange)
+      },
+      [ctx],
+    ),
+    useCallback(() => {
+      const list = serviceOf<{ list?: SessionListLike }>(ctx, 'sessions')?.list
+      return list?.getSnapshot() ?? EMPTY_SESSION_LIST
+    }, [ctx]),
+    () => EMPTY_SESSION_LIST,
+  )
+
+  /** The name of a session, as far as this machine knows it. */
+  const sessionTitle = useCallback(
+    (sessionId: string): string => {
+      const row = sessionList.byId[sessionId]
+      return row?.displayTitle ?? row?.title ?? sessionId
+    },
+    [sessionList],
+  )
+
   // Ask the host whether it is up. A missing answer means the plugin is
   // switched off on the host side.
   useEffect(() => {
@@ -330,9 +395,16 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
   /** Reload the library and the trail. */
   const reload = useCallback(async () => {
     try {
-      const [rows, trail] = await Promise.all([api.listBrains(), api.listAudit({ limit: 40 })])
+      const [rows, trail, state] = await Promise.all([
+        api.listBrains(),
+        api.listAudit({ limit: 40 }),
+        api.hostState(),
+      ])
       setBrains(rows)
-      setAudit(trail)
+      setAudit(trail.entries)
+      setAuditTotal(trail.total)
+      setLedgerPath(state.ledgerPath ?? '')
+      setLedgerDir(state.ledgerDir ?? '')
       setError(null)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -379,20 +451,26 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
    * they happened to create last.
    */
   useEffect(() => {
-    if (!currentSessionId) return
+    if (!currentSessionId) {
+      setCurrentBinding(null)
+      return
+    }
     let alive = true
     void api
       .sessionBinding(currentSessionId)
-      .then(({ brain }) => {
-        if (alive && brain) setMemoryBrainId((current) => current ?? brain.id)
+      .then(({ binding, brain }) => {
+        if (!alive) return
+        setCurrentBinding(binding)
+        if (brain) setMemoryBrainId((current) => current ?? brain.id)
       })
       .catch(() => {
         // A session without a binding is normal; nothing to follow.
+        if (alive) setCurrentBinding(null)
       })
     return () => {
       alive = false
     }
-  }, [currentSessionId])
+  }, [currentSessionId, version])
 
   /** Load the proposals and the memories of the selected brain. */
   useEffect(() => {
@@ -524,11 +602,45 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
     [currentSessionId, mutate],
   )
 
-  /** Release the brain of the session that is on screen. */
-  const unbindCurrent = useCallback(() => {
-    if (!currentSessionId) return
-    void mutate(() => api.unbindSession(currentSessionId))
-  }, [currentSessionId, mutate])
+  /** Open a session in the workspace. */
+  const openSession = useCallback(
+    (sessionId: string) => {
+      try {
+        serviceOf<{ openSession(target: unknown): void }>(ctx, 'uiWorkspace')?.openSession(sessionId)
+      } catch {
+        // Navigation may refuse; the binding is unaffected by that.
+      }
+    },
+    [ctx],
+  )
+
+  /** Let one session go of its brain. */
+  const releaseSession = useCallback(
+    (sessionId: string) => {
+      void mutate(() => api.unbindSession(sessionId))
+    },
+    [mutate],
+  )
+
+  /**
+   * Write the ledger out as files.
+   *
+   * The database grows with every record and is not something a person reads.
+   * The export is the readable copy, split by month so that no single file
+   * becomes the thing that cannot be opened.
+   */
+  const exportLedger = useCallback(() => {
+    void mutate(async () => {
+      const result = await api.exportLedger()
+      setNotice(
+        translate('panel.audit.exported', {
+          files: result.files.length,
+          entries: result.entries,
+          dir: result.dir,
+        }),
+      )
+    })
+  }, [mutate])
 
   /** Keep a proposal: it becomes a memory of the brain. */
   const approve = useCallback(
@@ -848,71 +960,107 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
       <div className="dsh-br-list">
         {brains.length === 0 ? <div className="dsh-br-empty">{translate('panel.empty')}</div> : null}
 
-        {brains.map((brain) => (
-          <div className="dsh-br-card" key={brain.id}>
-            <div className="dsh-br-card-head">
-              <span className="dsh-br-title">{brain.name}</span>
-              <span className={`dsh-br-badge${brain.git ? ' on' : ''}`}>
-                {brain.git ? translate('panel.gitYes') : translate('panel.gitNo')}
-              </span>
+        {brains.map((brain) => {
+          // The binding of the session on screen decides what this card can
+          // offer. A card that carries a brain the session is already bound to
+          // says so and offers to let go; a card carrying any other brain
+          // says that the session has already made its choice, because a
+          // binding cannot be moved to another brain.
+          const boundHere = currentBinding?.brainId === brain.id
+          const boundElsewhere = currentBinding !== null && !boundHere
+          const boundBrainName =
+            brains.find((entry) => entry.id === currentBinding?.brainId)?.name ?? ''
+          return (
+            <div className="dsh-br-card" key={brain.id}>
+              <div className="dsh-br-card-head">
+                <span className="dsh-br-title">{brain.name}</span>
+                <span className={`dsh-br-badge${brain.git ? ' on' : ''}`}>
+                  {brain.git ? translate('panel.gitYes') : translate('panel.gitNo')}
+                </span>
+              </div>
+              {brain.description ? (
+                <div className="dsh-br-description">{brain.description}</div>
+              ) : null}
+              <div className="dsh-br-path">
+                {translate('panel.path')}: {brain.root}
+              </div>
+              {boundHere ? (
+                <div className="dsh-br-hint">
+                  {translate('panel.boundHere', { session: sessionTitle(currentBinding.sessionId) })}
+                </div>
+              ) : null}
+              {boundElsewhere ? (
+                <div className="dsh-br-hint">
+                  {translate('panel.boundElsewhere', { name: boundBrainName })}
+                </div>
+              ) : null}
+              <div className="dsh-br-actions">
+                <button
+                  type="button"
+                  className="dsh-br-button primary"
+                  disabled={busy}
+                  onClick={() => newSession(brain)}
+                >
+                  {translate('panel.action.newSession')}
+                </button>
+                <button
+                  type="button"
+                  className="dsh-br-button"
+                  disabled={busy}
+                  onClick={() => edit(brain)}
+                >
+                  {translate('panel.action.edit')}
+                </button>
+                {boundHere ? (
+                  <button
+                    type="button"
+                    className="dsh-br-button"
+                    title={translate('panel.bound.title')}
+                    disabled={busy}
+                    onClick={() => openSession(currentBinding.sessionId)}
+                  >
+                    {translate('panel.bound')}
+                  </button>
+                ) : null}
+                {boundHere ? (
+                  <button
+                    type="button"
+                    className="dsh-br-button danger"
+                    disabled={busy}
+                    onClick={() => releaseSession(currentBinding.sessionId)}
+                  >
+                    {translate('panel.action.unbind')}
+                  </button>
+                ) : null}
+                {!currentBinding && currentSessionId ? (
+                  <button
+                    type="button"
+                    className="dsh-br-button"
+                    disabled={busy}
+                    onClick={() => bindCurrent(brain)}
+                  >
+                    {translate('panel.action.bind')}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="dsh-br-button"
+                  onClick={() => setMemoryBrainId(brain.id)}
+                >
+                  {translate('panel.action.memories')}
+                </button>
+                <button
+                  type="button"
+                  className="dsh-br-button"
+                  disabled={busy}
+                  onClick={() => exportBrain(brain)}
+                >
+                  {translate('panel.action.export')}
+                </button>
+              </div>
             </div>
-            {brain.description ? (
-              <div className="dsh-br-description">{brain.description}</div>
-            ) : null}
-            <div className="dsh-br-path">
-              {translate('panel.path')}: {brain.root}
-            </div>
-            <div className="dsh-br-actions">
-              <button
-                type="button"
-                className="dsh-br-button primary"
-                disabled={busy}
-                onClick={() => newSession(brain)}
-              >
-                {translate('panel.action.newSession')}
-              </button>
-              <button
-                type="button"
-                className="dsh-br-button"
-                disabled={busy}
-                onClick={() => edit(brain)}
-              >
-                {translate('panel.action.edit')}
-              </button>
-              <button
-                type="button"
-                className="dsh-br-button"
-                disabled={busy || !currentSessionId}
-                onClick={() => bindCurrent(brain)}
-              >
-                {translate('panel.bound')}
-              </button>
-              <button
-                type="button"
-                className="dsh-br-button"
-                onClick={() => setMemoryBrainId(brain.id)}
-              >
-                {translate('panel.action.memories')}
-              </button>
-              <button
-                type="button"
-                className="dsh-br-button"
-                disabled={busy}
-                onClick={() => exportBrain(brain)}
-              >
-                {translate('panel.action.export')}
-              </button>
-              <button
-                type="button"
-                className="dsh-br-button danger"
-                disabled={busy || !currentSessionId}
-                onClick={() => unbindCurrent()}
-              >
-                {translate('panel.action.unbind')}
-              </button>
-            </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
 
       <div className="dsh-br-card">
@@ -933,8 +1081,34 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
                     : translate('panel.injection.off')}
                 </span>
               </div>
-              <div className="dsh-br-path">
-                {translate('panel.injection.session')}: {row.sessionId}
+              <div className="dsh-br-session">
+                <button
+                  type="button"
+                  className="dsh-br-link"
+                  title={row.sessionId}
+                  onClick={() => openSession(row.sessionId)}
+                >
+                  {sessionTitle(row.sessionId)}
+                </button>
+                <span className="dsh-br-path">{row.sessionId}</span>
+              </div>
+              <div className="dsh-br-actions">
+                <button
+                  type="button"
+                  className="dsh-br-button"
+                  disabled={busy}
+                  onClick={() => openSession(row.sessionId)}
+                >
+                  {translate('panel.action.openSession')}
+                </button>
+                <button
+                  type="button"
+                  className="dsh-br-button danger"
+                  disabled={busy}
+                  onClick={() => releaseSession(row.sessionId)}
+                >
+                  {translate('panel.action.unbindSession')}
+                </button>
               </div>
               {row.injected && typeof row.bytes === 'number' ? (
                 <div className="dsh-br-path">
@@ -988,7 +1162,28 @@ export function BrainPanel(props: BrainPanelProps): JSX.Element {
       />
 
       <div className="dsh-br-card">
-        <div className="dsh-br-title">{translate('panel.audit')}</div>
+        <div className="dsh-br-card-head">
+          <span className="dsh-br-title">{translate('panel.audit')}</span>
+          <span className="dsh-br-badge">{auditTotal}</span>
+        </div>
+        <div className="dsh-br-hint">
+          {translate('panel.audit.count', { shown: audit.length, total: auditTotal })}
+        </div>
+        {ledgerPath ? (
+          <div className="dsh-br-path">
+            {translate('panel.audit.location')}: {ledgerPath}
+          </div>
+        ) : null}
+        {ledgerDir ? (
+          <div className="dsh-br-path">
+            {translate('panel.audit.exportDir')}: {ledgerDir}
+          </div>
+        ) : null}
+        <div className="dsh-br-actions">
+          <button type="button" className="dsh-br-button" disabled={busy} onClick={exportLedger}>
+            {translate('panel.action.exportLedger')}
+          </button>
+        </div>
         {audit.length === 0 ? (
           <div className="dsh-br-hint">{translate('panel.auditEmpty')}</div>
         ) : (

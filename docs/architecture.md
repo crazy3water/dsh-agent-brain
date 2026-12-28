@@ -120,6 +120,7 @@ Two places, one owner each.
 | Metadata | the plugin | `~/.agents/brain/<id>/brain.json` |
 | History | git | `~/.agents/brain/<id>/.git/` |
 | Index of brains, bindings, audit | SQLite | `$DSH_HOME/storages/brain/brain.db` |
+| Exported ledger | JSONL, one file per month | `$DSH_HOME/storages/brain/ledger/YYYY-MM.jsonl` |
 
 The SQLite file is an **index**, not the source of truth:
 
@@ -184,6 +185,19 @@ Every decision the plugin makes on the user's behalf is a row in `audit`:
 
 The `detail` column carries JSON — the byte count of an injection, the tool
 and the path of a blocked write.
+
+The ledger is the one table that grows forever, so it is read in two ways and
+written in a third:
+
+- **A page for the screen.** `audit` returns the newest records plus the
+  total behind them, so the panel can say *showing the newest N of M* instead
+  of letting a truncated list pass for the whole history.
+- **Everything for the archive.** `export-ledger` walks the whole table
+  without a limit and writes it out as one JSONL file per month
+  (`ledger/YYYY-MM.jsonl`), named after the month the record happened in. A
+  ledger you can `grep` is a ledger you do not need a database to read.
+- **A row for the export.** The export itself is a decision the plugin made,
+  so it is written to the ledger as `ledger.exported`.
 
 ## The injection lifecycle
 
@@ -761,7 +775,7 @@ envelope:
 
 | Route | Body | Value |
 | --- | --- | --- |
-| `state` | — | `{ enabled, brains, bindings, audit }` — counters |
+| `state` | — | `{ enabled, brains, bindings, audit, ledgerPath, ledgerDir }` — counters and where the ledger is kept |
 | `list-brains` | — | `{ brains }` — newest first |
 | `create-brain` | `{ name, description? }` | `{ brain }` |
 | `get-brain` | `{ id }` | `{ brain }` — including the current `content` |
@@ -769,7 +783,7 @@ envelope:
 | `bind-session` | `{ sessionId, brainId }` | `{ binding }` |
 | `unbind-session` | `{ sessionId }` | `{ removed }` |
 | `session-binding` | `{ sessionId }` | `{ binding, brain }` — both `null` when unbound |
-| `audit` | `{ brainId?, sessionId?, limit? }` | `{ entries }` — newest first |
+| `audit` | `{ brainId?, sessionId?, limit? }` | `{ entries, total }` — newest first; `total` is the whole trail, `entries` is the page |
 | `list-proposals` | `{ brainId }` | `{ proposals }` — the cards waiting for a decision |
 | `list-cards` | `{ brainId }` | `{ cards }` — the approved memories |
 | `approve-proposal` | `{ brainId, id }` | `{ card }` — it moved to `memory/` |
@@ -782,11 +796,12 @@ envelope:
 | `adopt-brains` | — | `{ registered, missing }` — the unregistered ones, now registered |
 | `export-brain` | `{ id, path? }` | `{ id, path, files, bytes }` — one `.tar.gz` with the history |
 | `import-brain` | `{ path\|archiveBase64, id?, overwrite? }` | `{ id, name, root, files, registered }` |
+| `export-ledger` | — | `{ dir, files, entries, bytes }` — the whole trail, one JSONL file per month |
 | `injection-status` | — | `{ sessions }` — per session: is the brain reaching the model right now, and why not |
 
 Error codes are stable strings: `dsh-agent-brain/bad-json`, `dsh-agent-brain/bad-request`,
 `brain/not-found`, `brain/exists`, `brain/bad-name`, `brain/too-large`,
-`brain/import-failed`, `brain/not-a-brain`,
+`brain/import-failed`, `brain/not-a-brain`, `brain/no-ledger-dir`,
 `card/not-found`, `card/missing-field`, `card/bad-type`,
 `dsh-agent-brain/internal`.
 
@@ -819,6 +834,7 @@ src/
 │   │   └── model.ts      the one question the model is allowed to answer
 │   ├── coordinates.ts    the session coordinates that make a source provable
 │   ├── provenance.ts     where a memory came from, and whether it is still here
+│   ├── ledger.ts         the ledger on disk: one JSONL file per month
 │   ├── portability.ts    the brain directory as a portable thing: pack and restore
 │   ├── archive.ts        a small tar.gz reader and writer (no runtime dependency)
 │   ├── memory-tools.ts   recall_memory and propose_memory

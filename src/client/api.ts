@@ -7,6 +7,7 @@
 import { API_BASE } from '../shared/protocol'
 import type {
   WireAuditEntry,
+  WireAuditPage,
   WireBinding,
   WireBrain,
   WireBrainDetail,
@@ -18,6 +19,7 @@ import type {
   WireDreamResult,
   WireEnvelope,
   WireInjectionStatus,
+  WireLedgerExport,
 } from '../shared/protocol'
 
 /**
@@ -55,6 +57,8 @@ export async function hostState(): Promise<{
   brains: number
   bindings: number
   audit: number
+  ledgerPath: string
+  ledgerDir: string
 }> {
   return post('state')
 }
@@ -115,14 +119,35 @@ export async function sessionBinding(sessionId: string): Promise<{
   return post('session-binding', { sessionId })
 }
 
-/** The audit trail. */
+/**
+ * One page of the ledger, with the number of records behind it.
+ *
+ * The total is what tells the panel that the trail is longer than the page
+ * it is showing, so the panel can say so instead of implying that what is on
+ * screen is all there is.
+ *
+ * A host that predates the total answers with the bare list; the page is
+ * then the whole trail as far as anyone knows, and it is treated as such.
+ */
 export async function listAudit(filter: {
   brainId?: string
   sessionId?: string
   limit?: number
-} = {}): Promise<WireAuditEntry[]> {
-  const value = await post<{ entries: WireAuditEntry[] }>('audit', filter)
-  return value.entries
+} = {}): Promise<WireAuditPage> {
+  const value = await post<WireAuditPage | WireAuditEntry[]>('audit', filter)
+  if (Array.isArray(value)) return { entries: value, total: value.length }
+  const entries = value.entries ?? []
+  return { entries, total: value.total ?? entries.length }
+}
+
+/**
+ * Write the whole ledger out as files, one per month.
+ *
+ * The database is where the ledger lives; this is the copy a person can
+ * read, archive or move to another machine.
+ */
+export async function exportLedger(): Promise<WireLedgerExport> {
+  return post('export-ledger')
 }
 
 /**

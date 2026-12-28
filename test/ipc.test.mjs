@@ -6,7 +6,7 @@
  * the rule that a session can only be bound to one brain.
  */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -47,7 +47,11 @@ async function withRoutes(run) {
   const directory = mkdtempSync(join(tmpdir(), 'agent-brain-ipc-'))
   const database = openDatabase({ path: join(directory, 'brain.db') })
   const store = new BrainStore(database.db)
-  const library = new BrainLibrary(store, { root: join(directory, 'brains') })
+  const library = new BrainLibrary(store, {
+    root: join(directory, 'brains'),
+    databasePath: join(directory, 'brain.db'),
+    ledgerDir: join(directory, 'ledger'),
+  })
   const { ctx, routes } = fakeContext()
   const bound = []
   registerIpcRoutes(ctx, library, { onSessionBound: (sessionId) => bound.push(sessionId) })
@@ -85,6 +89,7 @@ test('every route lives under the plugin prefix', async () => {
       '/api/dsh-agent-brain/dream',
       '/api/dsh-agent-brain/dream-plan',
       '/api/dsh-agent-brain/export-brain',
+      '/api/dsh-agent-brain/export-ledger',
       '/api/dsh-agent-brain/get-brain',
       '/api/dsh-agent-brain/import-brain',
       '/api/dsh-agent-brain/injection-status',
@@ -183,6 +188,44 @@ test('the audit route can be filtered', async () => {
     const filtered = await post('audit', { sessionId: 'session-7' })
     assert.ok(filtered.payload.value.entries.length >= 1)
     assert.ok(filtered.payload.value.entries.every((entry) => entry.sessionId === 'session-7'))
+  })
+})
+
+test('the audit route says how many records there are behind the page', async () => {
+  await withRoutes(async ({ post }) => {
+    const brain = (await post('create-brain', { name: 'Counted' })).payload.value.brain
+    for (let index = 0; index < 5; index += 1) {
+      await post('bind-session', { sessionId: `session-${index}`, brainId: brain.id })
+    }
+
+    const page = await post('audit', { limit: 2 })
+    assert.equal(page.payload.value.entries.length, 2)
+    assert.ok(page.payload.value.total > 2, 'the total counts what the page does not show')
+  })
+})
+
+test('the ledger is written out one file per month', async () => {
+  await withRoutes(async ({ post, directory }) => {
+    const brain = (await post('create-brain', { name: 'Written' })).payload.value.brain
+    await post('bind-session', { sessionId: 'session-1', brainId: brain.id })
+
+    const exported = await post('export-ledger', {})
+    assert.equal(exported.status, 200)
+    assert.ok(exported.payload.value.files.length >= 1)
+    assert.equal(exported.payload.value.dir, join(directory, 'ledger'))
+
+    const months = exported.payload.value.files
+    for (const file of months) {
+      assert.match(file, /^\d{4}-\d{2}\.jsonl$/, 'a month is one file')
+    }
+
+    const written = readFileSync(join(directory, 'ledger', months[0]), 'utf8')
+    const records = written
+      .split('\n')
+      .filter((line) => line.trim())
+      .map((line) => JSON.parse(line))
+    assert.ok(records.length >= 1)
+    assert.ok(records.every((record) => typeof record.kind === 'string'))
   })
 })
 

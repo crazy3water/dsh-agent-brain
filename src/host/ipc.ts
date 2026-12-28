@@ -151,6 +151,8 @@ export function registerIpcRoutes(
       brains: stats.brains,
       bindings: stats.bindings,
       audit: stats.audit,
+      ledgerPath: library.ledgerLocation(),
+      ledgerDir: library.ledgerExportLocation(),
     }
   })
 
@@ -205,14 +207,21 @@ export function registerIpcRoutes(
 
   registerRoute(ctx, 'audit', 'audit', (body) => {
     const input = (body ?? {}) as Record<string, unknown>
-    return {
-      entries: library.audit({
-        brainId: optionalString(input.brainId),
-        sessionId: optionalString(input.sessionId),
-        limit: typeof input.limit === 'number' ? input.limit : undefined,
-      }),
-    }
+    return library.auditPage({
+      brainId: optionalString(input.brainId),
+      sessionId: optionalString(input.sessionId),
+      limit: typeof input.limit === 'number' ? input.limit : undefined,
+    })
   })
+
+  /**
+   * Write the whole ledger out as files, one per month.
+   *
+   * The trail in the database grows forever and is not something a person can
+   * read; this is the copy that is. The split by month is what keeps each
+   * file a size a text editor is willing to open.
+   */
+  registerRoute(ctx, 'export-ledger', 'export-ledger', () => library.exportLedger())
 
   // A client-side event the user cannot see in the server console.
   registerRoute(ctx, 'client-log', 'client-log', (body) => {

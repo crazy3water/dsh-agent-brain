@@ -22,6 +22,9 @@ export const BRAINS_DIR_NAME = 'brain'
 /** File name of the SQLite database inside the storage directory. */
 export const DATABASE_FILE_NAME = 'brain.db'
 
+/** Directory name of the exported ledger, inside the storage directory. */
+export const LEDGER_DIR_NAME = 'ledger'
+
 /**
  * Resolve the harness home directory.
  *
@@ -92,4 +95,17 @@ export function brainRoot(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   return join(brainsRoot(configured, env), brainId)
+}
+
+/**
+ * Absolute path of the directory that holds the exported ledger files.
+ *
+ * The ledger lives in the database; this is where it is written out as one
+ * file per month, next to the database it came from.
+ */
+export function ledgerDir(
+  configured?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return join(storageDir(configured, env), LEDGER_DIR_NAME)
 }

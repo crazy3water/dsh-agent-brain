@@ -36,6 +36,16 @@ rewritten by the model.
    composer shows which brain the current session is bound to; the button in
    the session header opens the manager.
 
+Two things in the panel are worth reading twice, because both were answers to
+the same question — *what is this, and how do I get out of it*:
+
+- The **Sessions** block names every session that carries a brain by its
+  title, not by its id, and offers *Open session* and *Unbind* next to it. A
+  brain card only grows its own *Bound* / *Unbind this session* buttons when
+  this session is the one bound to it.
+- The **Ledger** block says where the trail is kept and how much of it is on
+  screen, and exports the whole thing as one JSONL file per month.
+
 ![The brain manager panel](../assets/screenshot-library.png)
 
 `BRAIN.md` is edited in place, in the same panel:
@@ -195,10 +205,16 @@ rejected with the reason, next to the ones the model wrote.
 | Brain assets | `~/.agents/brain/<id>/` — override with `DSH_AGENTS_HOME` |
 | SQLite library | `$DSH_HOME/storages/brain/brain.db` — override with `DSH_HOME` or a `databasePath` option |
 | Exported archives | `~/.agents/brain-exports/<id>-<time>.tar.gz` — the panel can write them anywhere you name |
+| Exported ledger | `$DSH_HOME/storages/brain/ledger/YYYY-MM.jsonl` — one file per month, written when you press *Export the ledger* |
 
 The SQLite file is only an index: who exists, which session is bound to which
 brain, what happened. The brain itself is the directory, so the assets survive
 a lost session, a moved profile or a new machine.
+
+The ledger is the one thing that grows forever, so the panel shows the newest
+records and tells you how many there are behind them, and the export writes
+the whole trail out as one JSONL file per month — a file you can read, grep
+and archive without opening a database.
 
 ## Limits worth knowing
 

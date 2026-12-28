@@ -21,6 +21,10 @@
   "panel.action.edit": "编辑 BRAIN.md",
   "panel.action.save": "保存",
   "panel.action.unbind": "解除当前会话绑定",
+  "panel.action.bind": "绑定到当前会话",
+  "panel.action.openSession": "打开会话",
+  "panel.action.unbindSession": "解绑",
+  "panel.action.exportLedger": "导出账本",
   "panel.action.close": "关闭",
   "panel.action.retry": "重试",
   "panel.action.memories": "记忆",
@@ -47,7 +51,14 @@
   "panel.gitNo": "未入库",
   "panel.audit": "账本",
   "panel.auditEmpty": "还没有记录。",
+  "panel.audit.count": "显示最近 {shown} 条，共 {total} 条。",
+  "panel.audit.location": "账本文件",
+  "panel.audit.exportDir": "按月拆分到",
+  "panel.audit.exported": "账本已导出：{entries} 条记录写进 {dir} 下的 {files} 个文件。",
   "panel.bound": "已绑定",
+  "panel.bound.title": "打开正在携带这颗大脑的会话",
+  "panel.boundHere": "当前会话正在携带这颗大脑：{session}",
+  "panel.boundElsewhere": "当前会话已绑定到「{name}」。绑定不可变更，要用别的大脑请新建会话。",
   "panel.boundNone": "未绑定",
   "panel.current": "当前会话",
   "panel.health": "{count} 个大脑 / {state}",
@@ -111,5 +122,6 @@
   "panel.injection.reason.never-installed": "大脑从未到达这个会话。",
   "audit.inject.absent": "大脑未装上",
   "audit.inject.repaired": "大脑已补装",
-  "audit.inject.updated": "会话中大脑文件被改动"
+  "audit.inject.updated": "会话中大脑文件被改动",
+  "audit.ledger.exported": "账本已导出"
 }

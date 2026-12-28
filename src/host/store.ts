@@ -216,22 +216,57 @@ export class BrainStore {
 
   /** The audit trail, newest first. */
   listAudit(filter: AuditFilter = {}): AuditRow[] {
-    const clauses: string[] = []
-    const params: SQLInputValue[] = []
-    if (filter.brainId) {
-      clauses.push('brain_id = ?')
-      params.push(filter.brainId)
-    }
-    if (filter.sessionId) {
-      clauses.push('session_id = ?')
-      params.push(filter.sessionId)
-    }
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
     const limit = Math.max(1, Math.min(filter.limit ?? 50, 500))
     const rows = this.db
-      .prepare(`SELECT * FROM audit ${where} ORDER BY id DESC LIMIT ?`)
-      .all(...params, limit) as unknown as Array<Record<string, unknown>>
+      .prepare(`SELECT * FROM audit ${this.auditWhere(filter)} ORDER BY id DESC LIMIT ?`)
+      .all(...this.auditParams(filter), limit) as unknown as Array<Record<string, unknown>>
     return rows.map(rowToAudit)
+  }
+
+  /**
+   * Every audit record that matches a filter, newest first.
+   *
+   * The list route is capped, because a panel that renders ten thousand rows
+   * is a panel nobody can read. An export is the other matter: it has to
+   * carry everything, or the file it writes is a partial record presented as
+   * a whole one.
+   */
+  listAllAudit(filter: AuditFilter = {}): AuditRow[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM audit ${this.auditWhere(filter)} ORDER BY id DESC`)
+      .all(...this.auditParams(filter)) as unknown as Array<Record<string, unknown>>
+    return rows.map(rowToAudit)
+  }
+
+  /**
+   * How many audit records match a filter, ignoring the limit.
+   *
+   * The trail only ever grows, so a list that shows the newest forty rows
+   * without saying how many rows there are in total reads like "that is all
+   * of it" — which is exactly the wrong thing to believe when the ledger is
+   * the only record of what a brain did.
+   */
+  countAudit(filter: AuditFilter = {}): number {
+    const row = this.db
+      .prepare(`SELECT COUNT(*) AS count FROM audit ${this.auditWhere(filter)}`)
+      .get(...this.auditParams(filter)) as unknown as { count?: number } | undefined
+    return row?.count ?? 0
+  }
+
+  /** The `WHERE` clause of an audit query. */
+  private auditWhere(filter: AuditFilter): string {
+    const clauses: string[] = []
+    if (filter.brainId) clauses.push('brain_id = ?')
+    if (filter.sessionId) clauses.push('session_id = ?')
+    return clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+  }
+
+  /** The parameters of an audit query, in the order of {@link auditWhere}. */
+  private auditParams(filter: AuditFilter): SQLInputValue[] {
+    const params: SQLInputValue[] = []
+    if (filter.brainId) params.push(filter.brainId)
+    if (filter.sessionId) params.push(filter.sessionId)
+    return params
   }
 
   /** Library counters. */

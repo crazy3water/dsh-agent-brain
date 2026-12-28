@@ -110,6 +110,29 @@ const STYLES = `
   color: var(--dsw-alias-label-tertiary);
   word-break: break-all;
 }
+.dsh-br-session {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.dsh-br-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-state-business-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  word-break: break-word;
+}
+.dsh-br-link:hover {
+  text-decoration: underline;
+}
+.dsh-br-link:focus-visible {
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
+}
 .dsh-br-meta {
   display: flex;
   flex-wrap: wrap;

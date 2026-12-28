@@ -64,6 +64,37 @@ export interface WireAuditEntry {
   createdAt: number
 }
 
+/**
+ * One page of the ledger.
+ *
+ * The trail only grows, so a page that did not say how much was left would
+ * read as "this is all of it". The total is what turns a list into a page.
+ */
+export interface WireAuditPage {
+  /** The records of this page, newest first. */
+  entries: WireAuditEntry[]
+  /** How many records match the filter in total. */
+  total: number
+}
+
+/**
+ * What one ledger export wrote.
+ *
+ * The ledger is a table in a database file; the export is what makes it
+ * readable: one JSON Lines file per month, in a directory the user can read,
+ * archive or copy somewhere else.
+ */
+export interface WireLedgerExport {
+  /** The directory the files were written to. */
+  dir: string
+  /** The files, by name. */
+  files: string[]
+  /** How many records were written. */
+  entries: number
+  /** How many bytes were written. */
+  bytes: number
+}
+
 /** One memory card as the client sees it. */
 export interface WireCard {
   id: string

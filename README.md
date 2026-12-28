@@ -113,6 +113,19 @@ Restart `dsh web` afterwards.
 - **The "Brain" tab in the right sidebar**: create a brain, edit its
   `BRAIN.md`, start a session with it, rule on the memories the model
   proposed, read the injection ledger.
+  - A brain card grows the *Bound* and *Unbind this session* buttons only
+    when **this session is bound to that brain**. A card that is not bound
+    does not show them — a button that cannot do anything is a button that
+    only wastes a click.
+  - The *Sessions* block lists every session that carries a brain: its
+    **title** (not a bare id), the title is a link that opens the session,
+    and there is an *Unbind* button next to it.
+  - The *Ledger* block says **where the ledger is**
+    (`$DSH_HOME/storages/brain/brain.db`) and where it is **split by month**
+    when exported (`$DSH_HOME/storages/brain/ledger/YYYY-MM.jsonl`). Only
+    the newest records are on screen, and the block says so — *showing the
+    newest N of M records* — instead of pretending the screen is the whole
+    history.
 - **The pill under the composer**: shows which brain this session is bound
   to; click it to open the manager. It sits in the same row as the usage
   readout and speaks the same visual language.

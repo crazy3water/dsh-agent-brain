@@ -7,8 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The ledger is written out, one file per month** — the ledger is the only
+  thing in the plugin that grows forever, so it now has a way out: *Export the
+  ledger* writes the whole trail to
+  `$DSH_HOME/storages/brain/ledger/YYYY-MM.jsonl`, one JSONL file per month,
+  named after the month each record happened in. A ledger you can `grep` is a
+  ledger you do not need a database to read. The export is itself a decision,
+  so it is recorded in the ledger as `ledger.exported`.
+- **The panel says where the ledger is** — the *Ledger* block names the
+  database file and the export directory next to the records, so nobody has
+  to guess where the trail of the plugin's decisions is kept.
+- **The ledger tells you how much of it you are not seeing** — the `audit`
+  route answers with `{ entries, total }` now. The panel shows the newest
+  records and writes *showing the newest N of M records*, instead of letting a
+  truncated list pass for the whole history.
+- **A session is named, not numbered** — the *Sessions* block in the panel
+  lists every session that carries a brain by its title, makes the title a
+  link that opens that session, and puts an *Unbind* button next to it. A
+  session id on its own says nothing about which session it is.
+
 ### Changed
 
+- **A brain card only offers what it can do** — *Bound* and *Unbind this
+  session* appear on a brain card only when the session on screen is the one
+  bound to that brain. A card that is not bound no longer shows a button that
+  cannot do anything, and a card bound to a different brain says plainly that
+  a binding cannot be moved.
+- **The client tolerates an older host** — the panel accepts an `audit`
+  answer that carries no total, so a browser holding the new bundle against
+  a host that has not been restarted yet shows the ledger instead of an empty
+  pane.
 - **Documentation only** — the release status page now records the catalog
   listing as done: the upstream entry
   `data/plugins/crazy3water__dsh-agent-brain.yml` is merged into

@@ -20,6 +20,7 @@ import type {
   WireDreamPlan,
   WireDreamResult,
   WireInjectionStatus,
+  WireLedgerExport,
   WireUnregisteredBrain,
 } from '../shared/protocol'
 import {
@@ -49,6 +50,7 @@ import { planDreaming } from './dreaming/pass'
 import type { DreamAmendmentPlan, DreamPlan } from './dreaming/pass'
 import { runDreaming } from './dreaming/run'
 import type { InjectionRegistry } from './injections'
+import { exportLedger } from './ledger'
 import { brainsRoot, resolveAgentsHome } from './paths'
 import { discoverBrains, packBrain, readBrainMeta, restoreBrain } from './portability'
 import type { SessionProbe, SourceOrigin } from './provenance'
@@ -89,6 +91,20 @@ export interface BrainLibraryOptions {
    * what is true.
    */
   readonly injections?: InjectionRegistry
+  /**
+   * Where the ledger lives.
+   *
+   * The path is what the panel shows next to the ledger, so that a user who
+   * wants to read, copy or back up the record knows where to look.
+   */
+  readonly databasePath?: string
+  /**
+   * Where the ledger is written out as files.
+   *
+   * The ledger itself is a table; this is the directory that holds the
+   * exported copies, one file per month.
+   */
+  readonly ledgerDir?: string
 }
 
 /** What the model was asked, and what it said. */
@@ -323,6 +339,83 @@ export class BrainLibrary {
       detail: entry.detail,
       createdAt: entry.createdAt,
     }))
+  }
+
+  /**
+   * The whole ledger, with no cap.
+   *
+   * Only an export asks for this: the panel shows a page, but a file that is
+   * written out has to hold everything or it is a lie.
+   */
+  everyAudit(): WireAuditEntry[] {
+    return this.store.listAllAudit().map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      brainId: entry.brainId,
+      sessionId: entry.sessionId,
+      actor: entry.actor,
+      detail: entry.detail,
+      createdAt: entry.createdAt,
+    }))
+  }
+
+  /**
+   * One page of the ledger, with the number of records behind it.
+   *
+   * The panel shows the newest rows and says how many there are in all, so
+   * that a long trail reads as a long trail instead of as the whole truth.
+   */
+  auditPage(filter: { brainId?: string; sessionId?: string; limit?: number } = {}): {
+    entries: WireAuditEntry[]
+    total: number
+  } {
+    return {
+      entries: this.audit(filter),
+      total: this.store.countAudit(filter),
+    }
+  }
+
+  /**
+   * Where the ledger is kept.
+   *
+   * The ledger is a table inside the plugin's database, not a text file: it
+   * is appended to and never rewritten, and it survives a restart of the
+   * plugin. The path is what the panel shows, because "the ledger" is
+   * otherwise a thing the user has no way to find.
+   */
+  ledgerLocation(): string {
+    return this.options.databasePath ?? ''
+  }
+
+  /**
+   * Where the ledger is written out as files.
+   *
+   * The database is one growing file; the export is a directory of monthly
+   * files. A person who wants to read the trail, archive it or move it to
+   * another machine needs the second one, and needs to know where it is.
+   */
+  ledgerExportLocation(): string {
+    return this.options.ledgerDir ?? ''
+  }
+
+  /**
+   * Write the whole ledger out as files, one per month.
+   *
+   * The database file grows with the trail; the export is what makes the
+   * trail readable, archivable and copyable. The month is a UTC month, so a
+   * file name always sorts into the order things happened.
+   */
+  exportLedger(): WireLedgerExport {
+    const dir = this.options.ledgerDir ?? ''
+    if (!dir) throw new BrainAssetError('brain/no-ledger-dir', 'The ledger has no directory')
+    const entries = this.everyAudit()
+    const result = exportLedger({ dir, entries })
+    this.store.appendAudit({
+      kind: 'ledger.exported',
+      actor: 'user',
+      detail: JSON.stringify({ dir, files: result.files, entries: result.entries }),
+    })
+    return result
   }
 
   /**

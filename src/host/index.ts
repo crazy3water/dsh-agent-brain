@@ -32,7 +32,7 @@ import { InjectionRegistry } from './injections'
 import { BrainLibrary } from './library'
 import type { ConsolidationOutcome } from './library'
 import { registerMemoryTools } from './memory-tools'
-import { databasePath, resolveAgentsHome } from './paths'
+import { databasePath, ledgerDir, resolveAgentsHome } from './paths'
 import { SessionLocator } from './provenance'
 import { BrainStore } from './store'
 import { agentsMissingBrain } from './sweep'
@@ -236,6 +236,9 @@ export async function apply(ctx: Context, config?: Config): Promise<void> {
     // answer.
     locator: new SessionLocator({ home: config?.home }),
     injections: registry,
+    // Where the ledger is, and where it is written out as files.
+    databasePath: path,
+    ledgerDir: ledgerDir(config?.home),
     logger: {
       warn: (message: string) => {
         ctx.logger?.warn?.(`dsh-agent-brain: ${message}`)
@@ -502,7 +505,9 @@ export {
   readBrainFile,
   writeBrainFile,
 } from './brains'
-export { databasePath, brainsRoot, resolveAgentsHome, resolveDshHome } from './paths'
+export { databasePath, brainsRoot, ledgerDir, resolveAgentsHome, resolveDshHome } from './paths'
+export { exportLedger, ledgerMonth } from './ledger'
+export type { LedgerExportResult, LedgerRecord } from './ledger'
 export {
   SessionLocator,
   decodeSessionSegment,
@@ -630,6 +635,7 @@ export {
 export type {
   BrainFileState,
   WireAuditEntry,
+  WireAuditPage,
   WireBinding,
   WireBrain,
   WireBrainDetail,
@@ -640,5 +646,7 @@ export type {
   WireDreamFinding,
   WireDreamPlan,
   WireDreamResult,
+  WireInjectionStatus,
+  WireLedgerExport,
   WireUnregisteredBrain,
 } from '../shared/protocol'
