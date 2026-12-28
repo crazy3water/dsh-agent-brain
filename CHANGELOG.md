@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-28
+
+The version that makes the panel honest: it names the session it is talking
+about, it only offers buttons that can do something, and it says where the
+ledger is and how much of it you are not seeing.
+
 ### Added
 
 - **The ledger is written out, one file per month** — the ledger is the only
@@ -35,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bound to that brain. A card that is not bound no longer shows a button that
   cannot do anything, and a card bound to a different brain says plainly that
   a binding cannot be moved.
+- **A session with no brain can still be given one** — when the session on
+  screen is bound to nothing, every brain card grows a *Bind this session*
+  button.
 - **The client tolerates an older host** — the panel accepts an `audit`
   answer that carries no total, so a browser holding the new bundle against
   a host that has not been restarted yet shows the ledger instead of an empty
@@ -45,7 +54,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `awesome-dsh-plugin`'s `main`, the plugin appears in the `dsh-plugin-catalog`
   index with `dsh-agent-brain@0.1.1` as its npm source, and the storefront
   page `awesome-dsh-plugin.com/p/crazy3water/dsh-agent-brain/` is live.
-  No code changed; `0.1.1` remains the published version.
 
 ## [0.1.1] — 2026-12-25
 
