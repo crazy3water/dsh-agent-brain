@@ -72,7 +72,7 @@ everything goes over `/api/dsh-agent-brain/*`.
 
 **Recommended / 推荐但不强制：**
 
-- [x] Published to npm — `dsh-agent-brain`; `npm view dsh-agent-brain` shows `0.1.1` as `latest`, and the package carries a `repository` field pointing back at this repository, so the market can install it from the registry
+- [x] Published to npm — `dsh-agent-brain`; `npm view dsh-agent-brain` shows `0.2.0` as `latest`, and the package carries a `repository` field pointing back at this repository, so the market can install it from the registry
 - [x] No `@deepseek-ai/*` runtime to declare: the host half imports only Node builtins and the browser half takes React from the harness, so the package has no dependencies at all — neither `dependencies` nor `peerDependencies`
 - [x] Screenshots live in this repository as a `screenshots.json` beside `package.json`
 ````
@@ -99,6 +99,9 @@ icon: https://raw.githubusercontent.com/crazy3water/dsh-agent-brain/main/assets/
 ## Reply to the reviewer / 回复策展人
 
 > Post this under the reviewer's comment once the npm release is out.
+> The reply below is the one that closed the `0.1.1` review; a later release
+> does not need a new review, because the catalog reads the version list from
+> npm. See `CHANGELOG.md` for what came after.
 
 ```
 Done — option 1 (official npm release).
@@ -135,7 +138,7 @@ visible here.
       (Settings → Topics).
 - [ ] `assets/icon-180.png` is committed and reachable at the `raw.githubusercontent.com`
       URL above (HTTP 200).
-- [x] `npm view dsh-agent-brain dist-tags.latest` shows `0.1.1` and the tarball
+- [x] `npm view dsh-agent-brain dist-tags.latest` shows `0.2.0` and the tarball
       downloads (a brand-new package name is not installable the moment
       `npm publish` returns — it can take a few minutes).
 - [x] Only `data/plugins/crazy3water__dsh-agent-brain.yml` is added — no README edits.

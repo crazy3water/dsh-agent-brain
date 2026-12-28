@@ -297,17 +297,17 @@ npm view dsh-agent-brain dist-tags.latest --registry=https://registry.npmjs.org/
 | 事项 | 状态 |
 | --- | --- |
 | 本地构建 | ✅ `npm run typecheck` + `npm run build` 可跑，产出 `lib/index.js` 与 `client/client.js` |
-| 测试 | ✅ `npm test` 228/228 通过 |
-| 打包 | ✅ `npm pack --dry-run` 通过，27 个文件 / 739.7 kB |
+| 测试 | ✅ `npm test` 230/230 通过 |
+| 打包 | ✅ `npm pack --dry-run` 通过，27 个文件 / 753.1 kB |
 | 策展条目 | ✅ `docs/awesome-entry.yml` 已用上游自己的 `validateEntries()` 校验通过，文件名 `crazy3water__dsh-agent-brain.yml` 也对得上 `slugFor()` |
 | GitHub 仓库 | ✅ `crazy3water/dsh-agent-brain` 已建（公开、非 fork、MIT），四个 raw 资源链接都返回 200，topic `dsh-plugin` 已打 |
 | 仓库年龄门禁 | ✅ 仓库创建于 2026-12-21T05:57:12Z，已满 1 天，闸门自动放行（PR 的 Submission gate 是 success） |
-| npm 包 | ✅ **已发布**：`0.1.1` 已 publish 到 npmjs，`dist-tags.latest` 指向它，包内带 `lib/index.js` 与 `repository` 回指本仓库。（历史：`0.1.0` 曾 stage 进队列但账号未开 2FA，approve/reject 都走不通，只能抬版本号绕过那个占位，见第五节） |
+| npm 包 | ✅ **已发布**：`0.2.0` 已 publish 到 npmjs（2026-12-28T13:15:34Z），`dist-tags.latest` 指向它，包内带 `lib/index.js` 与 `repository` 回指本仓库。（历史：`0.1.0` 曾 stage 进队列但账号未开 2FA，approve/reject 都走不通，只能抬版本号绕过那个占位，见第五节） |
 | 图标 | ✅ `assets/icon-180.png`、`assets/icon-512.png`、`assets/logo.svg` 都在仓库里，raw 链接 200 |
 | 市场截图 | ✅ `assets/screenshot-panel.png`（配 `screenshots.json`） |
 | 策展清单 PR | ✅ PR #25194 已由策展人 fkysly 于 2026-12-25T16:36:10Z 合入（`merged=true`），他撤掉了 `held: author` 并留言确认已核验 `dsh-agent-brain@0.1.1` 的 `lib/index.js` 与 `repository`（标题与正文当时仍是坏的，但不影响合入） |
-| 上游收录 | ✅ 已收录：上游 `main` 上的 `data/plugins/crazy3water__dsh-agent-brain.yml` 返回 200，`dsh-plugin-catalog` 的 index.json 里已有 `dsh-agent-brain`（version 0.1.1、source npm、`engines.dsh >= 0.2.2-rc.1`），站点页 `https://awesome-dsh-plugin.com/p/crazy3water/dsh-agent-brain/` 也是 200 |
+| 上游收录 | ✅ 已收录：上游 `main` 上的 `data/plugins/crazy3water__dsh-agent-brain.yml` 返回 200，`dsh-plugin-catalog` 的 index.json 里已有 `dsh-agent-brain`（source npm、`engines.dsh >= 0.2.2-rc.1`），站点页 `https://awesome-dsh-plugin.com/p/crazy3water/dsh-agent-brain/` 也是 200。**版本列表由 catalog 自己去 npm 读**，所以发完 npm 即刻可安装；catalog 重建后 `versions` 会从 `0.1.1` 变成 `0.2.0`（条目本身没有版本字段，不需要再开一个 PR） |
 
-`docs/market-entry.json` 里的 `publishTimestamp` 已经是真实发布时间
-`1798199392`（= npm 上 `0.1.1` 的发布时刻 2026-12-25T11:49:52Z），与上游
-catalog 里记的值一致。
+`docs/market-entry.json` 里的 `publishTimestamp` 是真实发布时间：`0.2.0` 记
+`1798463734`（= 2026-12-28T13:15:34Z），`0.1.1` 记 `1798199392`
+（= 2026-12-25T11:49:52Z）。两者都取自 npm 注册表的 `time` 字段。
